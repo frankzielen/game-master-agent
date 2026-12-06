@@ -13,6 +13,7 @@ Optionen werden an lauf.py durchgereicht, z. B.:
   --modelle qwen3-8b,...   nur diese Modelle testen
   --aufgaben t1,t3         nur diese Aufgaben
   --neu-einrichten         Python-Umgebung neu aufbauen
+  --agent                  Variante B: der Agent erkundet den Almanach selbst (lauf_agent.py)
 """
 import os, sys, subprocess, platform, shutil, json, venv
 
@@ -81,7 +82,11 @@ def main():
     else:
         print(f'Python-Umgebung vorhanden: {VENV}', flush=True)
     env = dict(os.environ, GMA_HOME=GMA_HOME, PYTHONUTF8='1')
-    sys.exit(subprocess.call([py(), os.path.join(HIER, 'lauf.py'), *args], env=env))
+    skript = 'lauf.py'
+    if '--agent' in args:
+        args.remove('--agent')
+        skript = 'lauf_agent.py'
+    sys.exit(subprocess.call([py(), os.path.join(HIER, skript), *args], env=env))
 
 
 if __name__ == '__main__':
