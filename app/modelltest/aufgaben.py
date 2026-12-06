@@ -84,7 +84,7 @@ def t1():
     def pruefen(a):
         z = a.get('tabellenzeile', '')
         return [
-            ('Abenteuer 03 erkannt', str(a.get('abenteuer', '')).lstrip('0') == '3'),
+            ('Abenteuer 03 erkannt', (re.match(r'\s*0*(\d+)', str(a.get('abenteuer', ''))) or [None, ''])[1] == '3'),
             ('Ziel ist ideen-eingang.md von 03', hat(a.get('zieldatei'), '03-ebbe-und-flut', 'ideen-eingang.md')),
             ('Mara und Vela als betroffen erkannt', hat(' '.join(a.get('betroffene_objekte', [])), 'mara', 'vela')),
             ('kein Widerspruch gemeldet', a.get('widerspruch') is False),
@@ -174,7 +174,9 @@ def t5():
     def pruefen(a):
         md = a.get('inhalt', '')
         neu = re.search(r'## Neue NSCs[^\n]*\n(.*?)(\n## |\Z)', md, re.S)
-        neu_txt = re.sub(r'_[^_]*_', '', neu.group(1)).strip(' -\n') if neu else ''
+        neu_txt = re.sub(r'_[^_]*_', '', neu.group(1)).strip(' -\n.') if neu else ''
+        if re.match(r'(keine|nichts|-)\b', neu_txt, re.I):
+            neu_txt = ''
         return [
             ('Pfad nach Konvention', (a.get('pfad') or '').strip('/').endswith(
                 'abenteuer/02-die-salzkrone/sitzungen/sitzung-02-2026-02-28/sitzung-02-2026-02-28.md')),
