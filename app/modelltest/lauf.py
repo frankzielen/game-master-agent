@@ -6,6 +6,10 @@ import os, sys, json, time, re, gc, argparse, platform, shutil, subprocess, fnma
 HIER = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HIER)
 import aufgaben as A
+sys.path.insert(0, os.path.dirname(HIER))
+from kern import namen as N
+
+IDX = N.index(A.BEISPIEL)
 
 GMA_HOME = os.path.expanduser(os.environ.get('GMA_HOME', '~/.gma'))
 MODELLE = os.path.join(GMA_HOME, 'modelle')
@@ -74,9 +78,38 @@ def antwort_lesen(text):
         return {}, 'keine JSON-Antwort'
 
 
-def aufgabe_loesen(llm, t, n_ctx):
+def hinweise(eingabe):
+    """App-Hilfe vor dem Modell: Schreibweisen korrigieren und erwähnte Einträge nennen."""
+    text, gefunden, korr = N.abgleichen(eingabe, IDX)
+    z = []
+    if gefunden:
+        z.append('- Erwähnte Einträge: ' + '; '.join(
+            (f'{e["name"]} = Abenteuer {e["nummer"]} ({posixpath_dir(e["pfad"])})' if e['art'] == 'abenteuer'
+             else f'{e["name"]} ({e["pfad"]})') for e in gefunden))
+    if korr:
+        z.append('- Korrigierte Schreibweisen: ' + ', '.join(f'„{a}“ → „{b}“' for a, b in korr)
+                 + '. Verwende nur die Schreibweise aus dem Almanach.')
+    z.append('- Links zu Welt-Einträgen prüft und ergänzt die App nach deiner Antwort.')
+    return text, 'Hinweise der App (verlässlich, aus dem Almanach):\n' + '\n'.join(z), korr
+
+
+def posixpath_dir(p):
+    return p.rsplit('/', 1)[0] + '/'
+
+
+def nacharbeiten(daten):
+    """App-Hilfe nach dem Modell: Links reparieren und erste Erwähnungen verlinken."""
+    log = []
+    if isinstance(daten, dict) and isinstance(daten.get('inhalt'), str) and isinstance(daten.get('pfad'), str):
+        daten['inhalt'], log = N.verlinken(daten['inhalt'], daten['pfad'].strip('/'), IDX, A.BEISPIEL)
+    return log
+
+
+def aufgabe_loesen(llm, t, n_ctx, hilfen=True):
+    eingabe, hinweis, korr = hinweise(t['eingabe']) if hilfen else (t['eingabe'], '', [])
     nachricht = (f'Auftrag: {t["auftrag"]}\n\nVorhandene Dateien des Almanachs:\n\n{A.kontext(t["dateien"])}\n\n'
-                 f'===== Eingabe der Spielleitung =====\n{t["eingabe"]}')
+                 + (hinweis + '\n\n' if hinweis else '')
+                 + f'===== Eingabe der Spielleitung =====\n{eingabe}')
     messages = [{'role': 'system', 'content': A.system()}, {'role': 'user', 'content': nachricht}]
     prompt_tokens = len(llm.tokenize((messages[0]['content'] + messages[1]['content']).encode('utf-8')))
     max_tokens = 2500
@@ -89,13 +122,14 @@ def aufgabe_loesen(llm, t, n_ctx):
     text = r['choices'][0]['message'].get('content') or ''
     erzeugt = r.get('usage', {}).get('completion_tokens', 0)
     daten, fehler = antwort_lesen(text)
+    nacharbeit = nacharbeiten(daten) if (hilfen and not fehler) else []
     pruef = []
     if not fehler:
         try:
             pruef = [(n, bool(ok)) for n, ok in t['pruefen'](daten)]
         except Exception as e:
             fehler = f'Prüfung fehlgeschlagen: {e}'
-    return dict(antwort=text, daten=daten, fehler=fehler, pruefungen=pruef, dauer=round(dauer, 1),
+    return dict(antwort=text, daten=daten, fehler=fehler, pruefungen=pruef, korrekturen=korr, nacharbeit=nacharbeit, dauer=round(dauer, 1),
                 prompt_tokens=prompt_tokens, erzeugt=erzeugt, tok_s=round(erzeugt / dauer, 1) if dauer else 0)
 
 
@@ -105,6 +139,7 @@ def main():
     ap.add_argument('--modelle', default='')
     ap.add_argument('--aufgaben', default='')
     ap.add_argument('--n-ctx', type=int, default=20480)
+    ap.add_argument('--ohne-hilfen', action='store_true', help='ohne Namensabgleich und Verlinken durch die App (wie 1. Lauf)')
     ap.add_argument('--nur-laden', action='store_true', help='Modelle nur herunterladen, nicht testen')
     a = ap.parse_args()
     alle = json.load(open(os.path.join(HIER, 'modelle.json'), encoding='utf-8'))['modelle']
@@ -122,7 +157,7 @@ def main():
     aus = os.path.join(GMA_HOME, 'modelltest', 'ergebnisse', stamp)
     os.makedirs(aus, exist_ok=True)
     info = dict(datum=stamp, system=platform.platform(), maschine=platform.machine(), ram_gb=round(ram),
-                llama_cpp_python=llv, n_ctx=a.n_ctx)
+                llama_cpp_python=llv, n_ctx=a.n_ctx, hilfen=not a.ohne_hilfen)
     print(json.dumps(info, ensure_ascii=False), flush=True)
     ergebnisse = []
     for m in gewaehlt:
@@ -150,7 +185,7 @@ def main():
         for t in aufg:
             print(f'  {t["id"]} {t["titel"]} …', end=' ', flush=True)
             try:
-                r = aufgabe_loesen(llm, t, a.n_ctx)
+                r = aufgabe_loesen(llm, t, a.n_ctx, hilfen=not a.ohne_hilfen)
             except Exception as ex:
                 r = dict(fehler=f'{type(ex).__name__}: {ex}', trace=traceback.format_exc())
             e['aufgaben'][t['id']] = r
@@ -166,7 +201,7 @@ def main():
 
 def bericht(aus, info, ergebnisse, aufg):
     z = [f'# GMA-Modelltest {info["datum"]}', '',
-         f'Rechner: {info["system"]} ({info["maschine"]}), {info["ram_gb"]} GB RAM · llama-cpp-python {info["llama_cpp_python"]} · Kontext {info["n_ctx"]}', '',
+         f'Rechner: {info["system"]} ({info["maschine"]}), {info["ram_gb"]} GB RAM · llama-cpp-python {info["llama_cpp_python"]} · Kontext {info["n_ctx"]} · App-Hilfen: {"ja" if info.get("hilfen", True) else "nein"}', '',
          '| Modell | Größe | Laden | ' + ' | '.join(t['id'] for t in aufg) + ' | Summe | Zeit gesamt | Tokens/s |',
          '|---|---|---|' + '---|' * len(aufg) + '---|---|---|']
     for e in ergebnisse:
@@ -195,6 +230,8 @@ def bericht(aus, info, ergebnisse, aufg):
             if not r: continue
             z.append(f'**{t["id"]} · {t["titel"]}** ({r.get("dauer", "-")} s, {r.get("prompt_tokens", "-")} Eingabe-Tokens)')
             if r.get('fehler'): z.append(f'- Fehler: {r["fehler"]}')
+            if r.get('korrekturen'): z.append('- App korrigierte vorab: ' + ', '.join(f'{a} → {b}' for a, b in r['korrekturen']))
+            z += [f'- App danach: {x}' for x in r.get('nacharbeit', [])]
             z += [f'- {"✓" if ok else "✗"} {n}' for n, ok in r.get('pruefungen', [])]
             z += ['', '```json', json.dumps(r.get('daten') or r.get('antwort', ''), ensure_ascii=False, indent=1), '```', '']
     p = os.path.join(aus, 'ergebnisse.md')
