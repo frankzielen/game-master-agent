@@ -78,38 +78,23 @@ def antwort_lesen(text):
         return {}, 'keine JSON-Antwort'
 
 
-def hinweise(eingabe):
-    """App-Hilfe vor dem Modell: Schreibweisen korrigieren und erwähnte Einträge nennen."""
-    text, gefunden, korr = N.abgleichen(eingabe, IDX)
-    z = []
-    if gefunden:
-        z.append('- Erwähnte Einträge: ' + '; '.join(
-            (f'{e["name"]} = Abenteuer {e["nummer"]} ({posixpath_dir(e["pfad"])})' if e['art'] == 'abenteuer'
-             else f'{e["name"]} ({e["pfad"]})') for e in gefunden))
-    if korr:
-        z.append('- Korrigierte Schreibweisen: ' + ', '.join(f'„{a}“ → „{b}“' for a, b in korr)
-                 + '. Verwende nur die Schreibweise aus dem Almanach.')
-    z.append('- Links zu Welt-Einträgen prüft und ergänzt die App nach deiner Antwort.')
-    return text, 'Hinweise der App (verlässlich, aus dem Almanach):\n' + '\n'.join(z), korr
-
-
-def posixpath_dir(p):
-    return p.rsplit('/', 1)[0] + '/'
-
-
 def nacharbeiten(daten):
-    """App-Hilfe nach dem Modell: Links reparieren und erste Erwähnungen verlinken."""
-    log = []
-    if isinstance(daten, dict) and isinstance(daten.get('inhalt'), str) and isinstance(daten.get('pfad'), str):
-        daten['inhalt'], log = N.verlinken(daten['inhalt'], daten['pfad'].strip('/'), IDX, A.BEISPIEL)
-    return log
+    """App-Hilfe nach dem Modell: Schreibweisen angleichen, Links reparieren und setzen (aus den Zuordnungen des Modells)."""
+    if not isinstance(daten, dict):
+        return daten, []
+    daten, log = N.schreibweise_angleichen(daten, daten.get('erwaehnt'), IDX)
+    log = [f'Schreibweise: {x}' for x in log]
+    if isinstance(daten.get('inhalt'), str) and isinstance(daten.get('pfad'), str):
+        daten['inhalt'], l2 = N.verlinken(daten['inhalt'], daten['pfad'].strip('/'), IDX, daten.get('verweise'), A.BEISPIEL)
+        log += l2
+    return daten, log
 
 
 def aufgabe_loesen(llm, t, n_ctx, hilfen=True):
-    eingabe, hinweis, korr = hinweise(t['eingabe']) if hilfen else (t['eingabe'], '', [])
+    schema = N.schema_erweitern(t['schema'], IDX) if hilfen else t['schema']
+    liste = (f'===== Einträge des Almanachs =====\n{N.eintragsliste(IDX)}\n\n{N.ANWEISUNG}\n\n') if hilfen else ''
     nachricht = (f'Auftrag: {t["auftrag"]}\n\nVorhandene Dateien des Almanachs:\n\n{A.kontext(t["dateien"])}\n\n'
-                 + (hinweis + '\n\n' if hinweis else '')
-                 + f'===== Eingabe der Spielleitung =====\n{eingabe}')
+                 + liste + f'===== Eingabe der Spielleitung =====\n{t["eingabe"]}')
     messages = [{'role': 'system', 'content': A.system()}, {'role': 'user', 'content': nachricht}]
     prompt_tokens = len(llm.tokenize((messages[0]['content'] + messages[1]['content']).encode('utf-8')))
     max_tokens = 2500
@@ -117,19 +102,21 @@ def aufgabe_loesen(llm, t, n_ctx, hilfen=True):
         return dict(fehler=f'Kontext zu klein ({prompt_tokens} + {max_tokens} > {n_ctx})', prompt_tokens=prompt_tokens)
     t0 = time.time()
     r = llm.create_chat_completion(messages=messages, temperature=0.2, max_tokens=max_tokens,
-                                   response_format={'type': 'json_object', 'schema': t['schema']})
+                                   response_format={'type': 'json_object', 'schema': schema})
     dauer = time.time() - t0
     text = r['choices'][0]['message'].get('content') or ''
     erzeugt = r.get('usage', {}).get('completion_tokens', 0)
     daten, fehler = antwort_lesen(text)
-    nacharbeit = nacharbeiten(daten) if (hilfen and not fehler) else []
+    nacharbeit = []
+    if hilfen and not fehler:
+        daten, nacharbeit = nacharbeiten(daten)
     pruef = []
     if not fehler:
         try:
             pruef = [(n, bool(ok)) for n, ok in t['pruefen'](daten)]
         except Exception as e:
             fehler = f'Prüfung fehlgeschlagen: {e}'
-    return dict(antwort=text, daten=daten, fehler=fehler, pruefungen=pruef, korrekturen=korr, nacharbeit=nacharbeit, dauer=round(dauer, 1),
+    return dict(antwort=text, daten=daten, fehler=fehler, pruefungen=pruef, nacharbeit=nacharbeit, dauer=round(dauer, 1),
                 prompt_tokens=prompt_tokens, erzeugt=erzeugt, tok_s=round(erzeugt / dauer, 1) if dauer else 0)
 
 
@@ -139,7 +126,7 @@ def main():
     ap.add_argument('--modelle', default='')
     ap.add_argument('--aufgaben', default='')
     ap.add_argument('--n-ctx', type=int, default=20480)
-    ap.add_argument('--ohne-hilfen', action='store_true', help='ohne Namensabgleich und Verlinken durch die App (wie 1. Lauf)')
+    ap.add_argument('--ohne-hilfen', action='store_true', help='ohne Zuordnungen und Nacharbeit durch die App (wie 1. Lauf)')
     ap.add_argument('--nur-laden', action='store_true', help='Modelle nur herunterladen, nicht testen')
     a = ap.parse_args()
     alle = json.load(open(os.path.join(HIER, 'modelle.json'), encoding='utf-8'))['modelle']
@@ -230,7 +217,6 @@ def bericht(aus, info, ergebnisse, aufg):
             if not r: continue
             z.append(f'**{t["id"]} · {t["titel"]}** ({r.get("dauer", "-")} s, {r.get("prompt_tokens", "-")} Eingabe-Tokens)')
             if r.get('fehler'): z.append(f'- Fehler: {r["fehler"]}')
-            if r.get('korrekturen'): z.append('- App korrigierte vorab: ' + ', '.join(f'{a} → {b}' for a, b in r['korrekturen']))
             z += [f'- App danach: {x}' for x in r.get('nacharbeit', [])]
             z += [f'- {"✓" if ok else "✗"} {n}' for n, ok in r.get('pruefungen', [])]
             z += ['', '```json', json.dumps(r.get('daten') or r.get('antwort', ''), ensure_ascii=False, indent=1), '```', '']

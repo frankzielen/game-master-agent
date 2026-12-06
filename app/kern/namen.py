@@ -1,16 +1,19 @@
-"""Namensindex des Almanachs, Abgleich von Schreibweisen und automatisches Verlinken.
+"""Einträge des Almanachs, Zuordnungen und Links.
 
-- index(root): alle Welt-Einträge (Titel, alias:) und Abenteuer mit ihren Pfaden.
-- abgleichen(text, idx): findet erwähnte Einträge und korrigiert falsch erkannte Schreibweisen
-  (z. B. aus der Spracherkennung) auf die Schreibweise im Almanach.
-- verlinken(md, datei, idx): repariert falsche relative Links und verlinkt die erste Erwähnung
-  jedes Eintrags, der noch keinen Link hat.
-Alles ohne Sprachmodell, nur mit festen Regeln.
+Grundsatz: Was Verständnis braucht, entscheidet das Sprachmodell (welche Textstelle welchen Eintrag meint,
+auch bei Kurzformen, Beugungen oder falsch erkannten Namen). Die App liefert nur die Liste der Einträge,
+prüft die Antwort des Modells und erledigt das Mechanische (Schreibweise ersetzen, Links setzen und reparieren).
+
+- index(root): alle Welt-Einträge (Titel, alias:) und Abenteuer mit ihren Pfaden, gelesen aus dem Almanach.
+- eintragsliste(idx): die Liste als Text für das Modell.
+- schema_erweitern(schema, idx): ergänzt das Antwortschema um „erwaehnt“ (Eingabe) und „verweise“ (eigener Text);
+  das Modell kann dort nur Pfade aus der Liste wählen.
+- schreibweise_angleichen(daten, erwaehnt, idx): ersetzt Textstellen, die das Modell einem Eintrag zugeordnet hat,
+  durch die Schreibweise des Almanachs, wenn sie davon abweichen (z. B. falsch erkannte Namen).
+- verlinken(md, datei, idx, verweise): repariert tote relative Links und verlinkt je Eintrag die erste Textstelle,
+  die das Modell genannt hat.
 """
-import os, re, posixpath, difflib
-
-WORT = r"[A-Za-zÄÖÜäöüß][A-Za-zÄÖÜäöüß'-]*"
-ENDUNGEN = ('es', 'er', 'en', 'em', 'e')
+import os, re, posixpath
 
 
 def _frontmatter(txt):
@@ -20,8 +23,7 @@ def _frontmatter(txt):
 
 def index(root):
     eintraege = []
-    welt = os.path.join(root, 'welt')
-    for dp, _, fn in os.walk(welt):
+    for dp, _, fn in os.walk(os.path.join(root, 'welt')):
         ordner = os.path.basename(dp)
         if ordner + '.md' not in fn:
             continue
@@ -30,141 +32,132 @@ def index(root):
         m = re.search(r'^#\s+(.+)$', txt, re.M)
         if not m:
             continue
-        fm = _frontmatter(txt)
-        a = re.search(r'^alias:\s*\[(.*?)\]', fm, re.M)
+        a = re.search(r'^alias:\s*\[(.*?)\]', _frontmatter(txt), re.M)
         alias = [x.strip().strip('"\'') for x in a.group(1).split(',') if x.strip()] if a else []
-        art = rel.split('/')[1]
-        eintraege.append(dict(name=m.group(1).strip(), alias=alias, pfad=rel, art=art))
+        eintraege.append(dict(name=m.group(1).strip(), alias=alias, pfad=rel, art=rel.split('/')[1]))
     abt = os.path.join(root, 'abenteuer')
     if os.path.isdir(abt):
         for d in sorted(os.listdir(abt)):
             p = os.path.join(abt, d, 'README.md')
             mm = re.match(r'(\d+)-', d)
             if mm and os.path.isfile(p):
-                t = re.search(r'^#\s+(?:\d+\s*·\s*)?(.+)$', open(p, encoding='utf-8').read(), re.M)
+                t = re.search(r'^#\s+(.+)$', open(p, encoding='utf-8').read(), re.M)
                 if t:
                     eintraege.append(dict(name=t.group(1).strip(), alias=[], pfad=f'abenteuer/{d}/README.md',
                                           art='abenteuer', nummer=mm.group(1)))
-    # Vornamen von Figuren als zusätzliche Form, wenn eindeutig
-    vor = {}
-    for e in eintraege:
-        if e['art'] in ('nscs', 'spielercharaktere') and ' ' in e['name']:
-            vor.setdefault(e['name'].split()[0], []).append(e)
-    for v, es in vor.items():
-        if len(es) == 1 and len(v) >= 3:
-            es[0]['vorname'] = v
-    return eintraege
+    return sorted(eintraege, key=lambda e: e['pfad'])
 
 
-def _formen(e, fuer_links=False):
-    """Schreibweisen, unter denen ein Eintrag im Text vorkommen kann."""
-    formen = [e['name']] + ([] if fuer_links else e['alias'])
-    w = e['name'].split()
-    if len(w) >= 2 and w[0][0].isupper() and w[0].lower().endswith(ENDUNGEN) and e['art'] in ('orte', 'gegenstaende'):
-        for end in ENDUNGEN:
-            if w[0].lower().endswith(end):
-                stamm = w[0][:-len(end)]
-                break
-        formen += [' '.join([stamm + s] + w[1:]) for s in ENDUNGEN]
-        formen += [' '.join([(stamm + s).lower()] + w[1:]) for s in ENDUNGEN]
-    if e.get('vorname'):
-        formen.append(e['vorname'])
-    return list(dict.fromkeys(formen))
+ARTEN = {'nscs': 'NSC', 'spielercharaktere': 'Spielercharakter', 'orte': 'Ort', 'gegenstaende': 'Gegenstand',
+         'fraktionen': 'Fraktion', 'abenteuer': 'Abenteuer'}
 
 
-def abgleichen(text, idx, schwelle=0.82):
-    """Gibt (korrigierter_text, gefunden, korrekturen) zurück.
-    gefunden: Liste der erwähnten Einträge; korrekturen: Liste (alt, neu)."""
-    woerter = [(m.start(), m.end(), m.group(0)) for m in re.finditer(WORT, text)]
-    kandidaten = []
-    for e in idx:
-        for f in _formen(e):
-            n = len(f.split())
-            if len(f) < 3:
-                continue
-            for i in range(len(woerter) - n + 1):
-                st, en = woerter[i][0], woerter[i + n - 1][1]
-                stueck = text[st:en]
-                if not stueck[0].isupper() and not f[0].islower():
-                    continue
-                if re.search(r'[.,;:!?]', stueck):
-                    continue
-                r = 1.0 if stueck == f else difflib.SequenceMatcher(None, stueck.lower(), f.lower()).ratio()
-                if r >= schwelle and (r == 1.0 or len(f) >= 4):
-                    kandidaten.append((r, n, st, en, stueck, f, e))
-    # Treffer aus mehr Wörtern zuerst (voller Name vor Vorname), dann die genaueren; keine Überlappungen
-    kandidaten.sort(key=lambda k: (-k[1], -k[0]))
-    belegt, treffer = [], []
-    for k in kandidaten:
-        if any(k[2] < b[1] and b[0] < k[3] for b in belegt):
-            continue
-        belegt.append((k[2], k[3]))
-        treffer.append(k)
-    gefunden, korrekturen, neu = [], [], text
-    for r, _, st, en, stueck, f, e in sorted(treffer, key=lambda k: -k[2]):
-        if e not in gefunden:
-            gefunden.append(e)
-        if stueck != f and stueck.lower() != f.lower():
-            ziel = f if f in (e['name'], e.get('vorname')) else e['name']
-            # Vorname allein bleibt Vorname, Nachname wird mitkorrigiert, wenn er mitgesprochen wurde
-            korrekturen.append((stueck, ziel))
-            neu = neu[:st] + ziel + neu[en:]
-    return neu, gefunden[::-1], korrekturen[::-1]
+def eintragsliste(idx):
+    return '\n'.join(f'- {e["name"]}' + (f' (auch: {", ".join(e["alias"])})' if e['alias'] else '')
+                     + f' · {ARTEN.get(e["art"], e["art"])} · {e["pfad"]}' for e in idx)
 
 
-def _rel(von_datei, zu_datei):
-    return posixpath.relpath(zu_datei, posixpath.dirname(von_datei) or '.')
+def schema_erweitern(schema, idx):
+    """Gibt ein neues Schema zurück: 'erwaehnt' zuerst (Zuordnung der Eingabe, bevor das Modell schreibt),
+    'verweise' zuletzt, wenn die Antwort einen Text 'inhalt' enthält."""
+    zuordnung = {'type': 'array', 'items': {'type': 'object', 'properties': {
+        'textstelle': {'type': 'string'}, 'eintrag': {'type': 'string', 'enum': [e['pfad'] for e in idx]}},
+        'required': ['textstelle', 'eintrag']}}
+    props = {'erwaehnt': zuordnung}
+    props.update(schema['properties'])
+    req = ['erwaehnt'] + schema['required']
+    if 'inhalt' in schema['properties']:
+        props['verweise'] = zuordnung
+        req.append('verweise')
+    return {**schema, 'properties': props, 'required': req}
 
 
-def verlinken(md, datei, idx, root=None):
-    """Repariert Links und verlinkt erste Erwähnungen. datei = Pfad der Datei relativ zum Almanach.
-    Gibt (neuer_text, aenderungen) zurück."""
-    aenderungen = []
-    nach_name = {posixpath.basename(e['pfad']): e for e in idx if e['art'] != 'abenteuer'}
+ANWEISUNG = (
+    'Zuordnungen: Trage unter „erwaehnt“ zuerst jede Stelle der Eingabe ein, die einen Eintrag aus der Liste meint, '
+    'genau so, wie sie in der Eingabe steht (auch Vornamen, Kurzformen, gebeugte oder falsch erkannte Namen), mit dem gemeinten Eintrag. '
+    'Verwende danach überall die Schreibweise aus der Liste. Enthält deine Antwort einen Text „inhalt“, trage unter „verweise“ '
+    'jede Stelle dieses Textes ein, die einen Eintrag meint, genau so, wie sie in deinem Text steht. Die Links setzt die App daraus selbst.')
 
-    # 1. vorhandene Links reparieren: Ziel gibt es nicht, aber eine Datei mit diesem Namen
+
+def _woerter(s):
+    return set(re.findall(r'\w+', s.lower()))
+
+
+def _gueltig(z, idx):
+    pfade = {e['pfad']: e for e in idx}
+    return [(z_['textstelle'], pfade[z_['eintrag']]) for z_ in z or []
+            if isinstance(z_, dict) and z_.get('eintrag') in pfade and (z_.get('textstelle') or '').strip()]
+
+
+def schreibweise_angleichen(daten, erwaehnt, idx):
+    """Ersetzt in allen Texten der Antwort abweichende Schreibweisen durch die des Almanachs.
+    Nur Textstellen, deren Wörter nicht im Namen oder einem Alias vorkommen (also nicht „Mara“ für „Mara Quell“)."""
+    ersatz = []
+    for stelle, e in _gueltig(erwaehnt, idx):
+        bekannt = set().union(_woerter(e['name']), *[_woerter(a) for a in e['alias']])
+        if e['art'] != 'abenteuer' and not _woerter(stelle) <= bekannt:
+            ersatz.append((stelle, e['name']))
+    log = []
+
+    def ersetze(x):
+        if isinstance(x, str):
+            for alt, neu in ersatz:
+                if alt in x:
+                    x = x.replace(alt, neu)
+                    if f'{alt} → {neu}' not in log:
+                        log.append(f'{alt} → {neu}')
+            return x
+        if isinstance(x, list):
+            return [ersetze(v) for v in x]
+        if isinstance(x, dict):
+            return {k: (v if k in ('erwaehnt', 'verweise') else ersetze(v)) for k, v in x.items()}
+        return x
+    return ersetze(daten), log
+
+
+def _rel(von, zu):
+    return posixpath.relpath(zu, posixpath.dirname(von) or '.')
+
+
+def verlinken(md, datei, idx, verweise=(), root=None):
+    """Gibt (neuer_text, aenderungen) zurück. datei = Pfad relativ zum Almanach."""
+    log = []
+    nach_datei = {posixpath.basename(e['pfad']): e for e in idx if e['art'] != 'abenteuer'}
+
     def reparieren(m):
         text, href = m.group(1), m.group(2)
         if href.startswith(('http', '#', 'mailto:')):
             return m.group(0)
-        pfad, anker = (href.split('#', 1) + [''])[:2]
+        pfad, _, anker = href.partition('#')
         ziel = posixpath.normpath(posixpath.join(posixpath.dirname(datei), pfad))
-        ok = (root and os.path.isfile(os.path.join(root, ziel))) or any(e['pfad'] == ziel for e in idx)
-        if ok:
+        if (root and os.path.isfile(os.path.join(root, ziel))) or any(e['pfad'] == ziel for e in idx):
             return m.group(0)
-        e = nach_name.get(posixpath.basename(pfad))
+        e = nach_datei.get(posixpath.basename(pfad))
         if not e:
             return m.group(0)
         neu = _rel(datei, e['pfad']) + ('#' + anker if anker else '')
-        aenderungen.append(f'Link repariert: {href} → {neu}')
+        log.append(f'Link repariert: {href} → {neu}')
         return f'[{text}]({neu})'
     md = re.sub(r'(?<!!)\[([^\]]*)\]\(([^)\s]+)\)', reparieren, md)
 
-    # 2. erste Erwähnung ohne Link verlinken
     fm = re.match(r'---\n.*?\n---\n', md, re.S)
     start = fm.end() if fm else 0
-    for e in sorted(idx, key=lambda e: -len(e['name'])):
-        if e['pfad'] == datei or e['art'] == 'abenteuer':
+    erledigt = set()
+    for stelle, e in _gueltig(verweise, idx):
+        if e['art'] == 'abenteuer' or e['pfad'] == datei or e['pfad'] in erledigt:
             continue
         ziel = _rel(datei, e['pfad'])
         if re.search(r'\]\(' + re.escape(ziel) + r'[)#]', md):
+            erledigt.add(e['pfad'])
             continue
-        for f in sorted(_formen(e, fuer_links=True), key=len, reverse=True):
-            gefunden = None
-            for m in re.finditer(r'(?<![\wÄÖÜäöüß])' + re.escape(f) + r'(?![\wÄÖÜäöüß])', md[start:]):
-                pos = start + m.start()
-                zeile_anf = md.rfind('\n', 0, pos) + 1
-                zeile = md[zeile_anf:md.find('\n', pos) if md.find('\n', pos) >= 0 else len(md)]
-                if zeile.lstrip().startswith('#'):
-                    continue
-                vorher = md[zeile_anf:pos]
-                if vorher.rfind('[') > vorher.rfind(']') or vorher.rfind('](') > vorher.rfind(')'):
-                    continue  # steht schon in einem Link
-                gefunden = (pos, pos + len(f))
-                break
-            if gefunden:
-                a, b = gefunden
-                md = md[:a] + f'[{md[a:b]}]({ziel})' + md[b:]
-                aenderungen.append(f'verlinkt: {f} → {ziel}')
-                break
-    return md, aenderungen
+        for m in re.finditer(r'(?<!\w)' + re.escape(stelle) + r'(?!\w)', md[start:]):
+            a = start + m.start()
+            z0 = md.rfind('\n', 0, a) + 1
+            vorher = md[z0:a]
+            if vorher.lstrip().startswith('#') or vorher.rfind('[') > vorher.rfind(']') or vorher.rfind('](') > vorher.rfind(')'):
+                continue
+            md = md[:a] + f'[{stelle}]({ziel})' + md[a + len(stelle):]
+            log.append(f'verlinkt: {stelle} → {ziel}')
+            erledigt.add(e['pfad'])
+            break
+    return md, log

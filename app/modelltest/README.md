@@ -25,4 +25,6 @@ Unter `~/.gma/modelltest/ergebnisse/<Datum-Uhrzeit>/`: `ergebnisse.md` (Tabelle 
 
 ## App-Hilfen
 
-Seit dem zweiten Lauf übernimmt der Test, was später die App im Code erledigt (`app/kern/namen.py`): Vor dem Modell werden Schreibweisen gegen die Einträge des Almanachs (Titel, `alias:`, eindeutige Vornamen) abgeglichen und korrigiert, und das Modell erfährt, welche Einträge und Abenteuer erwähnt sind. Danach repariert die App falsche relative Links und verlinkt die erste Erwähnung jedes Eintrags. Mit `--ohne-hilfen` läuft der Test wie im ersten Lauf ohne diese Hilfen.
+Grundsatz: Was Verständnis braucht, entscheidet das Modell; die App liefert Listen, prüft und erledigt das Mechanische. Keine Regeln im Code, die Sprache oder Bedeutung auslegen.
+
+Mit Hilfen (Standard) bekommt das Modell die Liste aller Einträge des Almanachs (Titel, `alias:`, Pfad) und meldet in seiner Antwort, welche Stelle der Eingabe (`erwaehnt`) und seines eigenen Textes (`verweise`) welchen Eintrag meint; es kann dabei nur Pfade aus der Liste wählen. Die App (`app/kern/namen.py`) ersetzt danach abweichende Schreibweisen durch die des Almanachs, repariert tote relative Links und verlinkt die genannten Stellen. Mit `--ohne-hilfen` läuft der Test wie im ersten Lauf.
