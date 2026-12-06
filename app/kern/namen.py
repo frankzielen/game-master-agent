@@ -73,10 +73,13 @@ def schema_erweitern(schema, idx):
 
 
 ANWEISUNG = (
-    'Zuordnungen: Trage unter „erwaehnt“ zuerst jede Stelle der Eingabe ein, die einen Eintrag aus der Liste meint, '
-    'genau so, wie sie in der Eingabe steht (auch Vornamen, Kurzformen, gebeugte oder falsch erkannte Namen), mit dem gemeinten Eintrag. '
-    'Verwende danach überall die Schreibweise aus der Liste. Enthält deine Antwort einen Text „inhalt“, trage unter „verweise“ '
-    'jede Stelle dieses Textes ein, die einen Eintrag meint, genau so, wie sie in deinem Text steht. Die Links setzt die App daraus selbst.')
+    'Zuordnungen: Trage unter „erwaehnt“ jede Stelle der Eingabe ein, die einen Eintrag aus der Liste meint, '
+    'Buchstabe für Buchstabe so, wie sie in der Eingabe steht (auch Vornamen, Kurzformen, gebeugte oder falsch erkannte Namen), '
+    'mit dem gemeinten Eintrag. Nur Namen oder Bezeichnungen, keine ganzen Sätze. '
+    'In deinem eigenen Text schreibst du Namen so wie in der Liste, aber in natürlichem Deutsch: gebeugt, mit Artikel '
+    'oder als Kurzform, wo es passt (z. B. „ins alte Salzwerk“, „Vela“). Enthält deine Antwort einen Text „inhalt“, trage unter „verweise“ '
+    'jede Stelle dieses Textes ein, die einen Eintrag meint, Buchstabe für Buchstabe so, wie sie in deinem Text steht. '
+    'Links setzt die App daraus selbst, du musst keine setzen.')
 
 
 def _woerter(s):

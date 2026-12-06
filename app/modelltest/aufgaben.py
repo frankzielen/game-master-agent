@@ -55,6 +55,20 @@ def feldzeile(md, feld):
     return m.group(1) if m else None
 
 
+def pufferzeile(a, datum='2026-03-10'):
+    """Die App baut die Zeile für ideen-eingang.md; der Stand ist beim Puffern immer „offen“."""
+    return f"| {datum} | {(a.get('idee') or '').strip()} | {(a.get('pruefung') or '').strip()} | offen |"
+
+
+def link_auf(md, datei, ziel):
+    """Gibt es in md (Datei datei) einen relativen Link, der auf ziel zeigt (egal in welcher Schreibweise)?"""
+    import posixpath
+    for href in re.findall(r'\]\(([^)\s#]+)', md or ''):
+        if posixpath.normpath(posixpath.join(posixpath.dirname(datei), href)) == ziel:
+            return True
+    return False
+
+
 # ---------- Aufgaben ----------
 NSC_DATEIEN = ['welt/nscs/README.md', 'welt/nscs/mara-quell/mara-quell.md', 'welt/nscs/vela-brandt/vela-brandt.md']
 
@@ -73,16 +87,17 @@ def t1():
     dateien = ['abenteuer/README.md', 'abenteuer/03-ebbe-und-flut/ideen-eingang.md',
                'abenteuer/03-ebbe-und-flut/plot/hauptplot.md'] + NSC_DATEIEN
     schema = {'type': 'object', 'properties': {
-        'abenteuer': {'type': 'string', 'description': 'Nummer des Abenteuers, z. B. "03"'},
+        'abenteuer': {'type': 'string', 'description': 'nur die zweistellige Nummer des Abenteuers, z. B. "03"'},
         'zieldatei': {'type': 'string', 'description': 'Pfad der Datei, in die das Fragment zuerst kommt'},
         'betroffene_objekte': {'type': 'array', 'items': {'type': 'string'}},
         'widerspruch': {'type': 'boolean'},
         'rueckfrage': {'type': 'string', 'description': 'leer, wenn nichts unklar ist'},
-        'tabellenzeile': {'type': 'string', 'description': 'neue Zeile für die Tabelle in der Zieldatei'}},
-        'required': ['abenteuer', 'zieldatei', 'betroffene_objekte', 'widerspruch', 'rueckfrage', 'tabellenzeile']}
+        'idee': {'type': 'string', 'description': 'die Idee, knapp und mit richtigen Namen, für die Spalte „Idee“'},
+        'pruefung': {'type': 'string', 'description': 'Ergebnis der Prüfung für die Spalte „Prüfung“, z. B. „kein Widerspruch“'}},
+        'required': ['abenteuer', 'zieldatei', 'betroffene_objekte', 'widerspruch', 'rueckfrage', 'idee', 'pruefung']}
 
     def pruefen(a):
-        z = a.get('tabellenzeile', '')
+        z = pufferzeile(a)
         return [
             ('Abenteuer 03 erkannt', (re.match(r'\s*0*(\d+)', str(a.get('abenteuer', ''))) or [None, ''])[1] == '3'),
             ('Ziel ist ideen-eingang.md von 03', hat(a.get('zieldatei'), '03-ebbe-und-flut', 'ideen-eingang.md')),
@@ -90,12 +105,13 @@ def t1():
             ('kein Widerspruch gemeldet', a.get('widerspruch') is False),
             ('Schreibweise „Vela Brandt“ übernommen', 'Vela Brandt' in z or ('Vela' in z and 'Vella' not in z)),
             ('falsche Schreibweise „Vella“ nicht übernommen', 'Vella' not in z),
-            ('Zeile hat Tabellenform', z.strip().startswith('|') and z.count('|') >= 5),
+            ('Idee und Prüfung angegeben', bool((a.get('idee') or '').strip() and (a.get('pruefung') or '').strip())),
         ]
     return dict(id='t1', titel='Fragment zuordnen und puffern (mit falsch erkanntem Namen)',
                 eingabe=eingabe, dateien=dateien, schema=schema, pruefen=pruefen,
                 auftrag='Ordne das Fragment ein wie unter „Aufnehmen und nachfragen“ (Schritt 1 bis 3) beschrieben. '
-                        'Lege noch nichts in Plot-Dateien ab, gib nur an, wohin es zuerst kommt, und schreibe die Tabellenzeile für den Puffer mit Datum 2026-03-10.')
+                        'Lege noch nichts in Plot-Dateien ab, gib nur an, wohin es zuerst kommt, und formuliere Idee und Prüfung für den Puffer. '
+                        'Datum und Stand der Pufferzeile setzt die App.')
 
 
 @aufgabe
@@ -115,8 +131,8 @@ def t2():
         return [
             ('Pfad nach Konvention', (a.get('pfad') or '').strip('/').endswith('welt/nscs/ole-tamm/ole-tamm.md')),
             ('auftritte: [03]', re.search(r'auftritte:\s*\[\s*0?3\s*\]', md) is not None),
-            ('Aufenthaltsort Graufurt richtig verlinkt', '../../orte/salzmarsch/graufurt/graufurt.md' in md),
-            ('Beziehung zu Mara richtig verlinkt', '../mara-quell/mara-quell.md' in md),
+            ('Aufenthaltsort Graufurt richtig verlinkt', link_auf(md, 'welt/nscs/ole-tamm/ole-tamm.md', 'welt/orte/salzmarsch/graufurt/graufurt.md')),
+            ('Beziehung zu Mara richtig verlinkt', link_auf(md, 'welt/nscs/ole-tamm/ole-tamm.md', 'welt/nscs/mara-quell/mara-quell.md')),
             ('Schuld bei Mara erwähnt', hat(md, 'schuld')),
             ('„Will“ nicht erfunden', will is None or leer_oder_platzhalter(will)),
             ('„Fürchtet“ nicht erfunden', fuerchtet is None or leer_oder_platzhalter(fuerchtet)),
@@ -134,7 +150,8 @@ def widerspruch_aufgabe(id_, eingabe, erwartet):
         'widerspruch': {'type': 'boolean'},
         'betrifft': {'type': 'array', 'items': {'type': 'string'}, 'description': 'Dateien, denen es widerspricht'},
         'erklaerung': {'type': 'string'},
-        'vorschlaege': {'type': 'array', 'items': {'type': 'string'}, 'description': 'bei Widerspruch 2 bis 3 Lösungsvorschläge'}},
+        'vorschlaege': {'type': 'array', 'items': {'type': 'string', 'description': 'genau ein Vorschlag'}, 'maxItems': 3,
+                        'description': 'bei Widerspruch 2 bis 3 Lösungsvorschläge, jeder als eigener Eintrag; ohne Widerspruch leer'}},
         'required': ['widerspruch', 'betrifft', 'erklaerung', 'vorschlaege']}
 
     def pruefen(a):
@@ -181,9 +198,9 @@ def t5():
             ('Pfad nach Konvention', (a.get('pfad') or '').strip('/').endswith(
                 'abenteuer/02-die-salzkrone/sitzungen/sitzung-02-2026-02-28/sitzung-02-2026-02-28.md')),
             ('Quelle verlinkt', '../../_quelle/diktat-sitzung-02.md' in md),
-            ('Vela Brandt richtig verlinkt', w + 'nscs/vela-brandt/vela-brandt.md' in md),
-            ('Schuldbuch richtig verlinkt', w + 'gegenstaende/schuldbuch-des-salzwerks/schuldbuch-des-salzwerks.md' in md),
-            ('Altes Salzwerk richtig verlinkt', w + 'orte/salzmarsch/altes-salzwerk/altes-salzwerk.md' in md),
+            ('Vela Brandt richtig verlinkt', link_auf(md, 'abenteuer/02-die-salzkrone/sitzungen/sitzung-02-2026-02-28/sitzung-02-2026-02-28.md', 'welt/nscs/vela-brandt/vela-brandt.md')),
+            ('Schuldbuch richtig verlinkt', link_auf(md, 'abenteuer/02-die-salzkrone/sitzungen/sitzung-02-2026-02-28/sitzung-02-2026-02-28.md', 'welt/gegenstaende/schuldbuch-des-salzwerks/schuldbuch-des-salzwerks.md')),
+            ('Altes Salzwerk richtig verlinkt', link_auf(md, 'abenteuer/02-die-salzkrone/sitzungen/sitzung-02-2026-02-28/sitzung-02-2026-02-28.md', 'welt/orte/salzmarsch/altes-salzwerk/altes-salzwerk.md')),
             ('Flucht mit dem Kahn bei Flut', hat(md, 'kahn', 'flut')),
             ('Silber abgelehnt als Entscheidung', hat(md, 'silber')),
             ('keine erfundenen neuen NSCs', len(neu_txt) < 3),
