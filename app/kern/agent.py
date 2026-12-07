@@ -18,7 +18,7 @@ MAX_LESEN = 7000      # Zeichen je gelesener Datei
 MAX_TREFFER = 25      # Zeilen je Suche
 
 SCHRITT_SCHEMA = {'type': 'object', 'properties': {
-    'ueberlegung': {'type': 'string', 'description': 'kurz: was du als Nächstes wissen musst und warum'},
+    'ueberlegung': {'type': 'string', 'maxLength': 300, 'description': 'ein Satz: was du als Nächstes wissen musst und warum'},
     'werkzeug': {'type': 'string', 'enum': ['ordner', 'suchen', 'lesen', 'fertig']},
     'argument': {'type': 'string', 'description': 'ordner/lesen: Pfad relativ zum Almanach; suchen: Suchbegriff; fertig: leer'}},
     'required': ['ueberlegung', 'werkzeug', 'argument']}
@@ -168,6 +168,8 @@ def _gueltig(d, schema):
     return not enum or d.get('werkzeug') in enum
 
 
+DENK_BUDGET = 8000   # Tokens zum freien Nachdenken vor der Einordnung
+
 DENKEN_HINWEIS = ('Denke zuerst in Ruhe nach. Gib danach genau ein JSON-Objekt nach diesem Schema aus, ohne weiteren Text:\n')
 
 
@@ -181,7 +183,7 @@ def _fragen(llm, nachrichten, schema, max_tokens, temperatur, denken, protokoll=
                                    'content': nachrichten[-1]['content'] + '\n\n' + DENKEN_HINWEIS
                                    + json.dumps(schema, ensure_ascii=False)}]
         r = llm.create_chat_completion(messages=msg, temperature=temperatur, top_p=0.95, top_k=20,
-                                       max_tokens=max_tokens + 3000)
+                                       presence_penalty=1.0, max_tokens=max_tokens + DENK_BUDGET)
         erzeugt += r.get('usage', {}).get('completion_tokens', 0)
         roh = r['choices'][0]['message'].get('content') or ''
         gedacht = roh.split('</think>', 1)[0].replace('<think>', '').strip() if '</think>' in roh else ''
@@ -190,7 +192,8 @@ def _fragen(llm, nachrichten, schema, max_tokens, temperatur, denken, protokoll=
             return d, roh, erzeugt, gedacht
         if protokoll:
             protokoll('      (Antwort nach dem Denken ungültig, zweiter Versuch mit festem Format)')
-    r = llm.create_chat_completion(messages=nachrichten, temperature=0.0 if not denken else temperatur,
+    r = llm.create_chat_completion(messages=nachrichten, temperature=temperatur, top_p=0.95, top_k=20,
+                                   presence_penalty=1.0 if temperatur > 0 else 0.0,
                                    max_tokens=max_tokens, response_format={'type': 'json_object', 'schema': schema})
     erzeugt += r.get('usage', {}).get('completion_tokens', 0)
     roh = r['choices'][0]['message'].get('content') or ''
@@ -212,18 +215,19 @@ def einordnen(llm, almanach, system, eingabe, n_ctx, max_schritte=14, temperatur
     def tokens():
         return sum(len(llm.tokenize(m['content'].encode('utf-8'))) for m in nachrichten) + 8 * len(nachrichten)
 
-    reserve = 4000 if denken else 400
+    reserve = 800
     for _ in range(max_schritte):
         if tokens() + reserve > n_ctx:
             break
-        s, roh, n, gedacht = _fragen(llm, nachrichten, SCHRITT_SCHEMA, 300, temperatur, denken, protokoll)
+        # Erkundungsschritte im festen Format (kurz); frei gedacht wird vor der Einordnung
+        s, roh, n, gedacht = _fragen(llm, nachrichten, SCHRITT_SCHEMA, 600, temperatur, False, protokoll)
         erzeugt += n
         s = s or {}
         w, arg = s.get('werkzeug'), (s.get('argument') or '').strip()
         schritte.append({'werkzeug': w, 'argument': arg, 'ueberlegung': s.get('ueberlegung', ''),
                          'gedacht': gedacht[:1500]})
         if protokoll:
-            protokoll(f'      {w}({arg})' + (f'  [{len(gedacht)} Zeichen gedacht]' if denken else ''))
+            protokoll(f'      {w}({arg})' + ('' if s else f'  [ungültig: {roh[-120:]!r}]'))
         # Verlauf nur mit der Entscheidung, ohne die Gedanken (spart Kontext)
         nachrichten.append({'role': 'assistant', 'content': json.dumps(s, ensure_ascii=False)})
         if w == 'fertig' or w not in ('ordner', 'suchen', 'lesen'):
@@ -240,9 +244,9 @@ def einordnen(llm, almanach, system, eingabe, n_ctx, max_schritte=14, temperatur
 
     nachrichten.append({'role': 'user', 'content': 'Schreibe jetzt deine Einordnung als JSON.'})
     rest = n_ctx - tokens() - 50
-    if rest < (4000 if denken else 800):
+    if rest < (DENK_BUDGET + 1500 if denken else 800):
         return dict(ergebnis=None, schritte=schritte, erzeugt=erzeugt, fehler=f'Kontext voll ({tokens()} Tokens)')
-    ergebnis, roh, n, gedacht = _fragen(llm, nachrichten, ERGEBNIS_SCHEMA, min(3000, rest - (3000 if denken else 0)),
+    ergebnis, roh, n, gedacht = _fragen(llm, nachrichten, ERGEBNIS_SCHEMA, min(4000, rest - (DENK_BUDGET if denken else 0)),
                                         temperatur, denken, protokoll)
     erzeugt += n
     if ergebnis is None:
