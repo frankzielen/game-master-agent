@@ -81,6 +81,18 @@
         "Qwen/Qwen3.6-35B-A3B-GGUF"
       ],
       "datei": "Q4_K_M"
+    },
+    {
+      "id": "qwen36-35b-a3b-iq4",
+      "name": "Qwen3.6 35B-A3B (MoE, IQ4_XS)",
+      "ram_gb": 32,
+      "standard": false,
+      "quelle": [
+        "bartowski/Qwen_Qwen3.6-35B-A3B-GGUF",
+        "unsloth/Qwen3.6-35B-A3B-GGUF",
+        "Qwen/Qwen3.6-35B-A3B-GGUF"
+      ],
+      "datei": "IQ4_XS"
     }
   ]
 }
