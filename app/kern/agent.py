@@ -18,7 +18,7 @@ MAX_LESEN = 7000      # Zeichen je gelesener Datei
 MAX_TREFFER = 25      # Zeilen je Suche
 
 SCHRITT_SCHEMA = {'type': 'object', 'properties': {
-    'ueberlegung': {'type': 'string', 'maxLength': 300, 'description': 'ein Satz: was du als Nächstes wissen musst und warum'},
+    'ueberlegung': {'type': 'string', 'description': 'ein kurzer Satz: was du als Nächstes wissen musst und warum'},
     'werkzeug': {'type': 'string', 'enum': ['ordner', 'suchen', 'lesen', 'fertig']},
     'argument': {'type': 'string', 'description': 'ordner/lesen: Pfad relativ zum Almanach; suchen: Suchbegriff; fertig: leer'}},
     'required': ['ueberlegung', 'werkzeug', 'argument']}
@@ -220,7 +220,7 @@ def einordnen(llm, almanach, system, eingabe, n_ctx, max_schritte=14, temperatur
         if tokens() + reserve > n_ctx:
             break
         # Erkundungsschritte im festen Format (kurz); frei gedacht wird vor der Einordnung
-        s, roh, n, gedacht = _fragen(llm, nachrichten, SCHRITT_SCHEMA, 600, temperatur, False, protokoll)
+        s, roh, n, gedacht = _fragen(llm, nachrichten, SCHRITT_SCHEMA, 1000, temperatur, False, protokoll)
         erzeugt += n
         s = s or {}
         w, arg = s.get('werkzeug'), (s.get('argument') or '').strip()
