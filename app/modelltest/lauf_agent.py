@@ -7,7 +7,7 @@ sys.path.insert(0, HIER)
 sys.path.insert(0, os.path.dirname(HIER))
 import aufgaben as A               # Regeln aus AGENTS.md, Pfade
 import aufgaben_agent as B
-from kern import agent as G, namen as N
+from kern import agent as G, namen as N, karte as K
 from lauf import modell_holen, ram_gb, GMA_HOME
 
 
@@ -24,23 +24,41 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--modelle', default='qwen3-14b')
     ap.add_argument('--aufgaben', default='')
+    ap.add_argument('--stufe', default='neu', choices=['basis', 'neu'],
+                    help='basis: Stand vom 2026-12-06; neu: Denkmodus, Almanach-Karte, Hilfen, ganze AGENTS.md')
     ap.add_argument('--wiederholungen', type=int, default=3)
-    ap.add_argument('--temperatur', type=float, default=0.0)
-    ap.add_argument('--n-ctx', type=int, default=24576)
+    ap.add_argument('--temperatur', type=float, default=None)
+    ap.add_argument('--n-ctx', type=int, default=None)
     a, _ = ap.parse_known_args()
+    neu = a.stufe == 'neu'
+    if a.temperatur is None:
+        a.temperatur = 0.6 if neu else 0.0   # Denkmodelle: Herstellerempfehlung 0.6
+    if a.n_ctx is None:
+        a.n_ctx = 49152 if neu else 24576
     alle = json.load(open(os.path.join(HIER, 'modelle.json'), encoding='utf-8'))['modelle']
     gewaehlt = [m for m in alle if m['id'] in a.modelle.split(',')]
     aufg = [t for t in B.AUFGABEN if (t['id'] in a.aufgaben.split(',') if a.aufgaben else True)]
     from llama_cpp import Llama, __version__ as llv
     root = testalmanach()
     idx = N.index(root)
-    system = ('Du bist der Assistent der Spielleitung für einen Rollenspiel-Almanach. Halte dich genau an diese Regeln:\n\n'
-              + A.regeln() + '\n\nDas Regelsystem dieses Almanachs ist D&D 5e. Antworte ausschließlich mit dem verlangten JSON, auf Deutsch.')
-    stamp = datetime.datetime.now().strftime('%Y-%m-%d-%H%M') + '-agent'
+    if neu:
+        agents = open(os.path.join(root, 'AGENTS.md'), encoding='utf-8').read()
+        readme = open(os.path.join(root, 'README.md'), encoding='utf-8').read()
+        system = ('Du bist der Assistent der Spielleitung für einen Rollenspiel-Almanach. Halte dich genau an diese Arbeitsanweisung (AGENTS.md):\n\n'
+                  + agents + '\n\n===== README.md des Almanachs =====\n' + readme
+                  + '\n\nIn dieser App schreibst du keine Dateien und führst keine Skripte aus: Speichern, Links prüfen und '
+                  'Websites bauen übernimmt die App. Antworte auf Deutsch.')
+        karte = K.bauen(root)
+    else:
+        system = ('Du bist der Assistent der Spielleitung für einen Rollenspiel-Almanach. Halte dich genau an diese Regeln:\n\n'
+                  + A.regeln() + '\n\nDas Regelsystem dieses Almanachs ist D&D 5e. Antworte ausschließlich mit dem verlangten JSON, auf Deutsch.')
+        karte = None
+    stamp = datetime.datetime.now().strftime('%Y-%m-%d-%H%M') + '-agent-' + a.stufe
     aus = os.path.join(GMA_HOME, 'modelltest', 'ergebnisse', stamp)
     os.makedirs(aus, exist_ok=True)
     info = dict(datum=stamp, system=platform.platform(), ram_gb=round(ram_gb()), llama_cpp_python=llv,
-                n_ctx=a.n_ctx, temperatur=a.temperatur, wiederholungen=a.wiederholungen)
+                n_ctx=a.n_ctx, temperatur=a.temperatur, wiederholungen=a.wiederholungen, stufe=a.stufe,
+                karte_zeichen=len(karte or ''))
     print(json.dumps(info, ensure_ascii=False), flush=True)
     ergebnisse = []
     for m in gewaehlt:
@@ -60,7 +78,7 @@ def main():
                 t0 = time.time()
                 try:
                     r = G.einordnen(llm, root, system, t['eingabe'], a.n_ctx, temperatur=a.temperatur,
-                                    protokoll=lambda x: print(x, flush=True))
+                                    protokoll=lambda x: print(x, flush=True), denken=neu, karte=karte, hilfen=neu)
                     if r.get('ergebnis'):
                         r['ergebnis'], r['nacharbeit'] = G.nacharbeiten(r['ergebnis'], root, idx)
                         r['pruefungen'] = [(n, bool(ok)) for n, ok in t['pruefen'](r['ergebnis'], r['schritte'])]
@@ -80,7 +98,9 @@ def main():
 
 def bericht(aus, info, ergebnisse, aufg):
     w = info['wiederholungen']
-    z = [f'# GMA-Modelltest Variante B (Agent) {info["datum"]}', '',
+    stufe = {'basis': 'Stufe basis (Stand 2026-12-06)',
+             'neu': f'Stufe neu (Denkmodus, Almanach-Karte {info.get("karte_zeichen", 0)} Zeichen, Hilfen, ganze AGENTS.md)'}
+    z = [f'# GMA-Modelltest Variante B (Agent) {info["datum"]}', '', stufe.get(info.get('stufe'), ''), '',
          f'Rechner: {info["system"]}, {info["ram_gb"]} GB RAM · llama-cpp-python {info["llama_cpp_python"]} · Kontext {info["n_ctx"]} · '
          f'Temperatur {info["temperatur"]} · {w} Wiederholungen je Aufgabe', '',
          'Je Aufgabe: bestandene Prüfungen pro Lauf, Ø Dauer.', '',
@@ -124,12 +144,14 @@ def bericht(aus, info, ergebnisse, aufg):
                 z += [f'- {"✓" if ok else "✗"} {n}' for n, ok in r.get('pruefungen', [])]
                 if i == 1:
                     z.append('- Schritte: ' + ' → '.join(f'{s["werkzeug"]}({s["argument"]})' for s in r.get('schritte', [])))
+                    if r.get('gedacht'):
+                        z += ['', '<details><summary>Gedanken vor der Einordnung (gekürzt)</summary>', '', r['gedacht'][:2000], '', '</details>', '']
                     z += [f'- App: {x}' for x in r.get('nacharbeit', [])]
                     z += ['', '```json', json.dumps(r.get('ergebnis') or r.get('roh', ''), ensure_ascii=False, indent=1), '```']
                 z.append('')
     p = os.path.join(aus, 'ergebnisse.md')
     open(p, 'w', encoding='utf-8').write('\n'.join(z) + '\n')
-    print('\n' + '\n'.join(z[:8 + len(ergebnisse)]), flush=True)
+    print('\n' + '\n'.join(z[:10 + len(ergebnisse)]), flush=True)
     print(f'\nErgebnisse: {p}', flush=True)
 
 

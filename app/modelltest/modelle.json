@@ -69,6 +69,18 @@
         "unsloth/Meta-Llama-3.1-8B-Instruct-GGUF"
       ],
       "datei": "Q4_K_M"
+    },
+    {
+      "id": "qwen36-35b-a3b",
+      "name": "Qwen3.6 35B-A3B (MoE)",
+      "ram_gb": 32,
+      "standard": false,
+      "quelle": [
+        "bartowski/Qwen_Qwen3.6-35B-A3B-GGUF",
+        "unsloth/Qwen3.6-35B-A3B-GGUF",
+        "Qwen/Qwen3.6-35B-A3B-GGUF"
+      ],
+      "datei": "Q4_K_M"
     }
   ]
 }

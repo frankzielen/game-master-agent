@@ -14,6 +14,7 @@ Optionen werden an lauf.py durchgereicht, z. B.:
   --aufgaben t1,t3         nur diese Aufgaben
   --neu-einrichten         Python-Umgebung neu aufbauen
   --agent                  Variante B: der Agent erkundet den Almanach selbst (lauf_agent.py)
+  --agent --stufe basis    Variante B auf dem Stand vom 2026-12-06 (ohne Denkmodus, Karte, Hilfen)
 """
 import os, sys, subprocess, platform, shutil, json, venv
 

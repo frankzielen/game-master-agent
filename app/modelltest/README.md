@@ -28,3 +28,14 @@ Unter `~/.gma/modelltest/ergebnisse/<Datum-Uhrzeit>/`: `ergebnisse.md` (Tabelle 
 Grundsatz: Was Verständnis braucht, entscheidet das Modell; die App liefert Listen, prüft und erledigt das Mechanische. Keine Regeln im Code, die Sprache oder Bedeutung auslegen.
 
 Mit Hilfen (Standard) bekommt das Modell die Liste aller Einträge des Almanachs (Titel, `alias:`, Pfad) und meldet in seiner Antwort, welche Stelle der Eingabe (`erwaehnt`) und seines eigenen Textes (`verweise`) welchen Eintrag meint; es kann dabei nur Pfade aus der Liste wählen. Die App (`app/kern/namen.py`) ersetzt danach abweichende Schreibweisen durch die des Almanachs, repariert tote relative Links und verlinkt die genannten Stellen. Mit `--ohne-hilfen` läuft der Test wie im ersten Lauf.
+
+## Variante B: der Agent erkundet den Almanach selbst
+
+`python3 app/modelltest/start.py --agent --modelle qwen36-35b-a3b` startet den Agent-Test (`lauf_agent.py`, Aufgaben in `aufgaben_agent.py`).
+Das Modell sieht keine Dateien vorab, es ruft selbst Werkzeuge auf (Ordner, Suchen, Lesen) und liefert dann eine Einordnung als Vorschau.
+
+- `--stufe neu` (Standard): Das Modell darf vor jeder Antwort frei nachdenken, bekommt die ganze AGENTS.md und README.md
+  und die Almanach-Karte (`app/kern/karte.py`: je Datei Pfad, Überschrift, Kurznamen, Abenteuer, Kurzbeschreibung,
+  verlinkte Welt-Einträge; mechanisch aus den Dateien). Hilfen: Eine wiederholte Abfrage wird nicht erneut ausgeführt,
+  ein falscher Pfad zeigt den nächsthöheren vorhandenen Ordner. Temperatur 0.6, Kontext 49152.
+- `--stufe basis`: Stand vom 2026-12-06 zum Vergleich (Teil der AGENTS.md, festes Antwortformat ohne Denken, Temperatur 0).

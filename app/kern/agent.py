@@ -64,8 +64,19 @@ Zur Einordnung: Du schreibst nichts selbst, sondern beschreibst die Änderungen;
 class Almanach:
     """Rein mechanischer Zugriff auf den Almanach-Ordner (nur lesen)."""
 
-    def __init__(self, root):
+    def __init__(self, root, hilfen=False):
         self.root = os.path.abspath(root)
+        self.hilfen = hilfen   # bei falschem Pfad den nächsthöheren vorhandenen Ordner zeigen
+
+    def _naechster(self, rel):
+        """Inhalt des nächsthöheren Ordners, den es gibt (rein mechanisch)."""
+        teile = rel.split('/')
+        while teile:
+            teile.pop()
+            p, r = self._pfad('/'.join(teile))
+            if os.path.isdir(p):
+                return '\n' + self.ordner(r)
+        return ''
 
     def _pfad(self, rel):
         rel = (rel or '').strip().strip('/').replace('\\', '/')
@@ -77,7 +88,7 @@ class Almanach:
     def ordner(self, rel):
         p, rel = self._pfad(rel)
         if not os.path.isdir(p):
-            return f'Kein Ordner: {rel or "/"}'
+            return f'Kein Ordner: {rel or "/"}' + (self._naechster(rel) if self.hilfen else '')
         z = []
         for n in sorted(os.listdir(p)):
             if n.startswith('.') or n in ('_site', 'werkzeuge', 'bilder', 'audio', 'karten'):
@@ -120,7 +131,7 @@ class Almanach:
             else:
                 return self.ordner(rel)
         if not os.path.isfile(p):
-            return f'Datei nicht gefunden: {rel}'
+            return f'Datei nicht gefunden: {rel}' + (self._naechster(rel) if self.hilfen else '')
         txt = open(p, encoding='utf-8').read()
         if len(txt) > MAX_LESEN:
             txt = txt[:MAX_LESEN] + f'\n… (gekürzt, {len(txt)} Zeichen insgesamt)'
@@ -134,55 +145,110 @@ class Almanach:
 
 
 def _json(text):
-    text = re.sub(r'<think>.*?</think>', '', text or '', flags=re.S).strip()
+    text = text or ''
+    if '</think>' in text:   # Gedanken abtrennen (die öffnende Marke steht je nach Vorlage schon im Prompt)
+        text = text.rsplit('</think>', 1)[1]
+    text = text.strip()
+    if text.startswith('```'):
+        text = re.sub(r'^```(json)?|```$', '', text, flags=re.M).strip()
     try:
         return json.loads(text)
     except Exception:
         m = re.search(r'\{.*\}', text, re.S)
-        return json.loads(m.group(0)) if m else None
+        try:
+            return json.loads(m.group(0)) if m else None
+        except Exception:
+            return None
 
 
-def einordnen(llm, almanach, system, eingabe, n_ctx, max_schritte=14, temperatur=0.0, protokoll=None):
-    """Führt die Agent-Schleife aus. Gibt dict mit ergebnis, schritte, tokens zurück."""
-    alm = Almanach(almanach)
+def _gueltig(d, schema):
+    if not isinstance(d, dict) or any(k not in d for k in schema['required']):
+        return False
+    enum = schema['properties'].get('werkzeug', {}).get('enum')
+    return not enum or d.get('werkzeug') in enum
+
+
+DENKEN_HINWEIS = ('Denke zuerst in Ruhe nach. Gib danach genau ein JSON-Objekt nach diesem Schema aus, ohne weiteren Text:\n')
+
+
+def _fragen(llm, nachrichten, schema, max_tokens, temperatur, denken, protokoll=None):
+    """Eine Antwort des Modells holen. Ohne Denken: Format per Grammatik erzwungen.
+    Mit Denken: das Modell denkt frei (Qwen <think>), danach wird das JSON herausgelesen; misslingt das,
+    folgt ein zweiter Versuch mit erzwungenem Format. Gibt (dict|None, roh, erzeugte Tokens, gedacht) zurück."""
+    erzeugt, gedacht = 0, ''
+    if denken:
+        msg = nachrichten[:-1] + [{'role': nachrichten[-1]['role'],
+                                   'content': nachrichten[-1]['content'] + '\n\n' + DENKEN_HINWEIS
+                                   + json.dumps(schema, ensure_ascii=False)}]
+        r = llm.create_chat_completion(messages=msg, temperature=temperatur, top_p=0.95, top_k=20,
+                                       max_tokens=max_tokens + 3000)
+        erzeugt += r.get('usage', {}).get('completion_tokens', 0)
+        roh = r['choices'][0]['message'].get('content') or ''
+        gedacht = roh.split('</think>', 1)[0].replace('<think>', '').strip() if '</think>' in roh else ''
+        d = _json(roh)
+        if _gueltig(d, schema):
+            return d, roh, erzeugt, gedacht
+        if protokoll:
+            protokoll('      (Antwort nach dem Denken ungültig, zweiter Versuch mit festem Format)')
+    r = llm.create_chat_completion(messages=nachrichten, temperature=0.0 if not denken else temperatur,
+                                   max_tokens=max_tokens, response_format={'type': 'json_object', 'schema': schema})
+    erzeugt += r.get('usage', {}).get('completion_tokens', 0)
+    roh = r['choices'][0]['message'].get('content') or ''
+    d = _json(roh)
+    return (d if _gueltig(d, schema) else None), roh, erzeugt, gedacht
+
+
+def einordnen(llm, almanach, system, eingabe, n_ctx, max_schritte=14, temperatur=0.0, protokoll=None,
+              denken=False, karte=None, hilfen=False):
+    """Führt die Agent-Schleife aus. Gibt dict mit ergebnis, schritte, erzeugt zurück.
+    denken: das Modell darf vor jeder Antwort frei nachdenken. karte: Almanach-Karte als Startwissen.
+    hilfen: wiederholte Abfragen werden nicht erneut ausgeführt, falsche Pfade zeigen den nächsthöheren Ordner."""
+    alm = Almanach(almanach, hilfen=hilfen)
+    start = f'Eingabe der Spielleitung:\n{eingabe}\n\n' + (karte + '\n\n' if karte else '') + alm.ordner('')
     nachrichten = [{'role': 'system', 'content': system + '\n\n' + ANLEITUNG},
-                   {'role': 'user', 'content': f'Eingabe der Spielleitung:\n{eingabe}\n\n{alm.ordner("")}'}]
-    schritte, erzeugt = [], 0
+                   {'role': 'user', 'content': start}]
+    schritte, erzeugt, gesehen = [], 0, set()
 
     def tokens():
         return sum(len(llm.tokenize(m['content'].encode('utf-8'))) for m in nachrichten) + 8 * len(nachrichten)
 
+    reserve = 4000 if denken else 400
     for _ in range(max_schritte):
-        if tokens() + 400 > n_ctx:
+        if tokens() + reserve > n_ctx:
             break
-        r = llm.create_chat_completion(messages=nachrichten, temperature=temperatur, max_tokens=300,
-                                       response_format={'type': 'json_object', 'schema': SCHRITT_SCHEMA})
-        erzeugt += r.get('usage', {}).get('completion_tokens', 0)
-        roh = r['choices'][0]['message'].get('content') or ''
-        s = _json(roh) or {}
-        w, arg = s.get('werkzeug'), s.get('argument', '')
-        schritte.append({'werkzeug': w, 'argument': arg, 'ueberlegung': s.get('ueberlegung', '')})
+        s, roh, n, gedacht = _fragen(llm, nachrichten, SCHRITT_SCHEMA, 300, temperatur, denken, protokoll)
+        erzeugt += n
+        s = s or {}
+        w, arg = s.get('werkzeug'), (s.get('argument') or '').strip()
+        schritte.append({'werkzeug': w, 'argument': arg, 'ueberlegung': s.get('ueberlegung', ''),
+                         'gedacht': gedacht[:1500]})
         if protokoll:
-            protokoll(f'      {w}({arg})')
+            protokoll(f'      {w}({arg})' + (f'  [{len(gedacht)} Zeichen gedacht]' if denken else ''))
+        # Verlauf nur mit der Entscheidung, ohne die Gedanken (spart Kontext)
         nachrichten.append({'role': 'assistant', 'content': json.dumps(s, ensure_ascii=False)})
         if w == 'fertig' or w not in ('ordner', 'suchen', 'lesen'):
             break
-        nachrichten.append({'role': 'user', 'content': 'Ergebnis:\n' + alm.ausfuehren(w, arg)})
+        schluessel = (w, arg.strip('/').lower())
+        if hilfen and schluessel in gesehen:
+            antwort = 'Das hast du schon abgefragt, das Ergebnis steht weiter oben. Wähle einen anderen Schritt.'
+        else:
+            antwort = alm.ausfuehren(w, arg)
+        gesehen.add(schluessel)
+        nachrichten.append({'role': 'user', 'content': 'Ergebnis:\n' + antwort})
     else:
         schritte.append({'werkzeug': 'abbruch', 'argument': 'zu viele Schritte', 'ueberlegung': ''})
 
     nachrichten.append({'role': 'user', 'content': 'Schreibe jetzt deine Einordnung als JSON.'})
     rest = n_ctx - tokens() - 50
-    if rest < 800:
+    if rest < (4000 if denken else 800):
         return dict(ergebnis=None, schritte=schritte, erzeugt=erzeugt, fehler=f'Kontext voll ({tokens()} Tokens)')
-    r = llm.create_chat_completion(messages=nachrichten, temperature=temperatur, max_tokens=min(3000, rest),
-                                   response_format={'type': 'json_object', 'schema': ERGEBNIS_SCHEMA})
-    erzeugt += r.get('usage', {}).get('completion_tokens', 0)
-    ergebnis = _json(r['choices'][0]['message'].get('content') or '')
+    ergebnis, roh, n, gedacht = _fragen(llm, nachrichten, ERGEBNIS_SCHEMA, min(3000, rest - (3000 if denken else 0)),
+                                        temperatur, denken, protokoll)
+    erzeugt += n
     if ergebnis is None:
-        return dict(ergebnis=None, schritte=schritte, erzeugt=erzeugt, fehler='keine gültige Einordnung',
-                    roh=r['choices'][0]['message'].get('content'))
-    return dict(ergebnis=ergebnis, schritte=schritte, erzeugt=erzeugt, kontext=tokens())
+        return dict(ergebnis=None, schritte=schritte, erzeugt=erzeugt, fehler='keine gültige Einordnung', roh=roh,
+                    gedacht=gedacht[:3000])
+    return dict(ergebnis=ergebnis, schritte=schritte, erzeugt=erzeugt, kontext=tokens(), gedacht=gedacht[:3000])
 
 
 def _pufferzeilen(text, datum=None):
