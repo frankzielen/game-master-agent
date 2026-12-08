@@ -140,7 +140,7 @@ def bericht(aus, info, ergebnisse, aufg):
         z.append(f'### {e["name"]}')
         for t in aufg:
             for i, r in enumerate(e['laeufe'].get(t['id'], []), 1):
-                z.append(f'**{t["id"]} Lauf {i}** ({r.get("dauer")} s, {len(r.get("schritte", []))} Schritte, Kontext {r.get("kontext", "-")} Tokens)')
+                z.append(f'**{t["id"]} Lauf {i}** ({r.get("dauer")} s, {len(r.get("schritte", []))} Schritte, Kontext {r.get("kontext", "-")} Tokens, wiederverwendet bisher {r.get("wiederverwendet", "-")})')
                 if r.get('fehler'):
                     z.append(f'- Fehler: {r["fehler"]}')
                 z += [f'- {"✓" if ok else "✗"} {n}' for n, ok in r.get('pruefungen', [])]

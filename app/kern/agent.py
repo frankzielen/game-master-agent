@@ -173,6 +173,66 @@ DENK_BUDGET = 8000   # Tokens zum freien Nachdenken vor der Einordnung
 DENKEN_HINWEIS = ('Denke zuerst in Ruhe nach. Gib danach genau ein JSON-Objekt nach diesem Schema aus, ohne weiteren Text:\n')
 
 
+class Fortsetzer:
+    """Hält den schon eingelesenen Text im Modell und hängt nur Neues an (rein mechanisch).
+
+    Hintergrund: Bei Modellen mit hybrider Bauart (z. B. Qwen3.5/3.6) kann llama.cpp einen gespeicherten Zustand
+    nicht teilweise zurücksetzen und liest sonst bei jedem Schritt den ganzen Verlauf neu ein. Hier wird der Verlauf
+    mit der Chat-Vorlage des Modells zu Text gemacht. Beginnt er mit genau dem Text, der schon im Modell steht,
+    werden nur die neuen Tokens angehängt; sonst wird alles neu eingelesen (langsamer, aber richtig)."""
+
+    def __init__(self, llm):
+        from llama_cpp.llama_chat_format import Jinja2ChatFormatter
+        self.llm = llm
+        eos, bos = llm.token_eos(), llm.token_bos()
+        self.fmt = Jinja2ChatFormatter(
+            template=llm.metadata['tokenizer.chat_template'],
+            eos_token=llm._model.token_get_text(eos) if eos != -1 else '',
+            bos_token=llm._model.token_get_text(bos) if bos != -1 else '',
+            stop_token_ids=[eos])
+        self.wiederverwendet = 0
+
+    def _tok(self, text):
+        return self.llm.tokenize(text.encode('utf-8'), add_bos=False, special=True)
+
+    def chat(self, messages, max_tokens, temperature, top_p=0.95, top_k=20, presence_penalty=0.0, schema=None):
+        from llama_cpp import LlamaGrammar
+        llm = self.llm
+        f = self.fmt(messages=messages)
+        prompt = f.prompt
+        stand = list(llm._input_ids[:llm.n_tokens]) if llm.n_tokens else []
+        stand_text = llm.detokenize(stand, special=True).decode('utf-8', 'ignore') if stand else ''
+        if stand and prompt.startswith(stand_text):
+            tokens = stand + self._tok(prompt[len(stand_text):])
+            self.wiederverwendet += len(stand)
+        else:
+            tokens = self._tok(prompt)
+        kw = dict(prompt=tokens, max_tokens=max_tokens, temperature=temperature, top_p=top_p, top_k=top_k,
+                  presence_penalty=presence_penalty, stop=f.stop)
+        if getattr(f, 'stopping_criteria', None):
+            kw['stopping_criteria'] = f.stopping_criteria
+        if schema:
+            kw['grammar'] = LlamaGrammar.from_json_schema(json.dumps(schema), verbose=False)
+        r = llm.create_completion(**kw)
+        return {'choices': [{'message': {'content': r['choices'][0]['text']}}], 'usage': r.get('usage', {})}
+
+
+def _chat(llm, messages, schema=None, **kw):
+    """Antwort holen; mit Fortsetzer, wenn möglich, sonst wie bisher über create_chat_completion."""
+    fs = getattr(llm, '_gma_fortsetzer', None)
+    if fs is None and not getattr(llm, '_gma_ohne_fortsetzer', False):
+        try:
+            fs = Fortsetzer(llm)
+            llm._gma_fortsetzer = fs
+        except Exception:
+            llm._gma_ohne_fortsetzer = True
+    if fs is not None:
+        return fs.chat(messages, schema=schema, **kw)
+    if schema:
+        kw['response_format'] = {'type': 'json_object', 'schema': schema}
+    return llm.create_chat_completion(messages=messages, **kw)
+
+
 def _fragen(llm, nachrichten, schema, max_tokens, temperatur, denken, protokoll=None):
     """Eine Antwort des Modells holen. Ohne Denken: Format per Grammatik erzwungen.
     Mit Denken: das Modell denkt frei (Qwen <think>), danach wird das JSON herausgelesen; misslingt das,
@@ -182,8 +242,8 @@ def _fragen(llm, nachrichten, schema, max_tokens, temperatur, denken, protokoll=
         msg = nachrichten[:-1] + [{'role': nachrichten[-1]['role'],
                                    'content': nachrichten[-1]['content'] + '\n\n' + DENKEN_HINWEIS
                                    + json.dumps(schema, ensure_ascii=False)}]
-        r = llm.create_chat_completion(messages=msg, temperature=temperatur, top_p=0.95, top_k=20,
-                                       presence_penalty=1.0, max_tokens=max_tokens + DENK_BUDGET)
+        r = _chat(llm, msg, temperature=temperatur, top_p=0.95, top_k=20,
+                  presence_penalty=1.0, max_tokens=max_tokens + DENK_BUDGET)
         erzeugt += r.get('usage', {}).get('completion_tokens', 0)
         roh = r['choices'][0]['message'].get('content') or ''
         gedacht = roh.split('</think>', 1)[0].replace('<think>', '').strip() if '</think>' in roh else ''
@@ -192,9 +252,8 @@ def _fragen(llm, nachrichten, schema, max_tokens, temperatur, denken, protokoll=
             return d, roh, erzeugt, gedacht
         if protokoll:
             protokoll('      (Antwort nach dem Denken ungültig, zweiter Versuch mit festem Format)')
-    r = llm.create_chat_completion(messages=nachrichten, temperature=temperatur, top_p=0.95, top_k=20,
-                                   presence_penalty=1.0 if temperatur > 0 else 0.0,
-                                   max_tokens=max_tokens, response_format={'type': 'json_object', 'schema': schema})
+    r = _chat(llm, nachrichten, schema=schema, temperature=temperatur, top_p=0.95, top_k=20,
+              presence_penalty=1.0 if temperatur > 0 else 0.0, max_tokens=max_tokens)
     erzeugt += r.get('usage', {}).get('completion_tokens', 0)
     roh = r['choices'][0]['message'].get('content') or ''
     d = _json(roh)
@@ -229,7 +288,7 @@ def einordnen(llm, almanach, system, eingabe, n_ctx, max_schritte=14, temperatur
         if protokoll:
             protokoll(f'      {w}({arg})' + ('' if s else f'  [ungültig: {roh[-120:]!r}]'))
         # Verlauf nur mit der Entscheidung, ohne die Gedanken (spart Kontext)
-        nachrichten.append({'role': 'assistant', 'content': json.dumps(s, ensure_ascii=False)})
+        nachrichten.append({'role': 'assistant', 'content': roh.strip() if s else json.dumps(s, ensure_ascii=False)})
         if w == 'fertig' or w not in ('ordner', 'suchen', 'lesen'):
             break
         schluessel = (w, arg.strip('/').lower())
@@ -252,7 +311,9 @@ def einordnen(llm, almanach, system, eingabe, n_ctx, max_schritte=14, temperatur
     if ergebnis is None:
         return dict(ergebnis=None, schritte=schritte, erzeugt=erzeugt, fehler='keine gültige Einordnung', roh=roh,
                     gedacht=gedacht[:3000])
-    return dict(ergebnis=ergebnis, schritte=schritte, erzeugt=erzeugt, kontext=tokens(), gedacht=gedacht[:3000])
+    fs = getattr(llm, '_gma_fortsetzer', None)
+    return dict(ergebnis=ergebnis, schritte=schritte, erzeugt=erzeugt, kontext=tokens(), gedacht=gedacht[:3000],
+                wiederverwendet=fs.wiederverwendet if fs else None)
 
 
 def _pufferzeilen(text, datum=None):
