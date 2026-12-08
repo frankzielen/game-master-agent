@@ -27,6 +27,8 @@ def main():
     ap.add_argument('--stufe', default='neu', choices=['basis', 'neu'],
                     help='basis: Stand vom 2026-12-06; neu: Denkmodus, Almanach-Karte, Hilfen, ganze AGENTS.md')
     ap.add_argument('--wiederholungen', type=int, default=3)
+    ap.add_argument('--gpu-schichten', type=int, default=-1,
+                    help='Schichten auf der Grafikkarte (-1 = alle; bei kleiner Grafikkarte z. B. 12, 0 = nur Prozessor)')
     ap.add_argument('--temperatur', type=float, default=None)
     ap.add_argument('--n-ctx', type=int, default=None)
     a, _ = ap.parse_known_args()
@@ -57,7 +59,7 @@ def main():
     aus = os.path.join(GMA_HOME, 'modelltest', 'ergebnisse', stamp)
     os.makedirs(aus, exist_ok=True)
     info = dict(datum=stamp, system=platform.platform(), ram_gb=round(ram_gb()), llama_cpp_python=llv,
-                n_ctx=a.n_ctx, temperatur=a.temperatur, wiederholungen=a.wiederholungen, stufe=a.stufe,
+                n_ctx=a.n_ctx, temperatur=a.temperatur, wiederholungen=a.wiederholungen, stufe=a.stufe, gpu_schichten=a.gpu_schichten,
                 karte_zeichen=len(karte or ''))
     print(json.dumps(info, ensure_ascii=False), flush=True)
     ergebnisse = []
@@ -66,7 +68,7 @@ def main():
         e = dict(modell=m['id'], name=m['name'], laeufe={})
         ergebnisse.append(e)
         try:
-            llm = Llama(model_path=modell_holen(m), n_ctx=a.n_ctx, n_gpu_layers=-1, verbose=False)
+            llm = Llama(model_path=modell_holen(m), n_ctx=a.n_ctx, n_gpu_layers=a.gpu_schichten, verbose=False)
         except Exception as ex:
             e['fehler'] = f'{type(ex).__name__}: {ex}'
             print(' ', e['fehler'], flush=True)

@@ -93,6 +93,30 @@
         "Qwen/Qwen3.6-35B-A3B-GGUF"
       ],
       "datei": "IQ4_XS"
+    },
+    {
+      "id": "qwen35-9b",
+      "name": "Qwen3.5 9B",
+      "ram_gb": 16,
+      "standard": false,
+      "quelle": [
+        "bartowski/Qwen_Qwen3.5-9B-GGUF",
+        "unsloth/Qwen3.5-9B-GGUF",
+        "Qwen/Qwen3.5-9B-GGUF"
+      ],
+      "datei": "Q4_K_M"
+    },
+    {
+      "id": "gemma4-12b",
+      "name": "Gemma 4 12B",
+      "ram_gb": 16,
+      "standard": false,
+      "quelle": [
+        "bartowski/google_gemma-4-12b-it-GGUF",
+        "unsloth/gemma-4-12b-it-GGUF",
+        "google/gemma-4-12b-it-qat-q4_0-gguf"
+      ],
+      "datei": "Q4"
     }
   ]
 }
