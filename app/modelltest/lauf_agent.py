@@ -7,7 +7,7 @@ sys.path.insert(0, HIER)
 sys.path.insert(0, os.path.dirname(HIER))
 import aufgaben as A               # Regeln aus AGENTS.md, Pfade
 import aufgaben_agent as B
-from kern import agent as G, namen as N, karte as K
+from kern import agent as G, namen as N, karte as K, grundstand as GS
 from lauf import modell_holen, ram_gb, GMA_HOME
 
 
@@ -27,6 +27,8 @@ def main():
     ap.add_argument('--stufe', default='neu', choices=['basis', 'neu'],
                     help='basis: Stand vom 2026-12-06; neu: Denkmodus, Almanach-Karte, Hilfen, ganze AGENTS.md')
     ap.add_argument('--wiederholungen', type=int, default=3)
+    ap.add_argument('--ohne-grundstand', action='store_true',
+                    help='Regeln und Karte bei jeder Aufgabe neu einlesen statt den gespeicherten Stand zu laden')
     ap.add_argument('--gpu-schichten', type=int, default=-1,
                     help='Schichten auf der Grafikkarte (-1 = alle; bei kleiner Grafikkarte z. B. 12, 0 = nur Prozessor)')
     ap.add_argument('--temperatur', type=float, default=None)
@@ -60,7 +62,7 @@ def main():
     os.makedirs(aus, exist_ok=True)
     info = dict(datum=stamp, system=platform.platform(), ram_gb=round(ram_gb()), llama_cpp_python=llv,
                 n_ctx=a.n_ctx, temperatur=a.temperatur, wiederholungen=a.wiederholungen, stufe=a.stufe, gpu_schichten=a.gpu_schichten,
-                karte_zeichen=len(karte or ''))
+                karte_zeichen=len(karte or ''), grundstand=bool(neu and not a.ohne_grundstand))
     print(json.dumps(info, ensure_ascii=False), flush=True)
     ergebnisse = []
     for m in gewaehlt:
@@ -73,6 +75,14 @@ def main():
             e['fehler'] = f'{type(ex).__name__}: {ex}'
             print(' ', e['fehler'], flush=True)
             continue
+        gs = None
+        if neu and not a.ohne_grundstand:
+            gs = GS.Grundstand(llm, system + '\n\n' + G.ANLEITUNG, K, root,
+                               ordner=os.path.join(GMA_HOME, 'cache', m['id']), protokoll=lambda x: print(x, flush=True))
+            t0 = time.time()
+            gs.vorbereiten()
+            e['grundstand'] = dict(dauer=round(time.time() - t0, 1), tokens=len(gs.zustand[1]),
+                                   mb=round(getattr(gs.zustand[2], 'llama_state_size', 0) / 1e6))
         for t in aufg:
             e['laeufe'][t['id']] = []
             for w in range(a.wiederholungen):
@@ -80,7 +90,7 @@ def main():
                 t0 = time.time()
                 try:
                     r = G.einordnen(llm, root, system, t['eingabe'], a.n_ctx, temperatur=a.temperatur,
-                                    protokoll=lambda x: print(x, flush=True), denken=neu, karte=karte, hilfen=neu)
+                                    protokoll=lambda x: print(x, flush=True), denken=neu, karte=karte, hilfen=neu, grundstand=gs)
                     if r.get('ergebnis'):
                         r['ergebnis'], r['nacharbeit'] = G.nacharbeiten(r['ergebnis'], root, idx)
                         r['pruefungen'] = [(n, bool(ok)) for n, ok in t['pruefen'](r['ergebnis'], r['schritte'])]
@@ -125,6 +135,10 @@ def bericht(aus, info, ergebnisse, aufg):
             zellen.append(' · '.join(teile))
         dd = f'{sum(dauer) / len(dauer):.0f} s' if dauer else '–'
         z.append(f'| {e["name"]} | ' + ' | '.join(zellen) + f' | **{ok_s}/{alle_s}** ({100 * ok_s / max(alle_s, 1):.0f} %) | {dd} |')
+    for e in ergebnisse:
+        if e.get('grundstand'):
+            g = e['grundstand']
+            z.append(f'Grundstand {e["name"]}: {g["tokens"]} Tokens einmal eingelesen bzw. geladen in {g["dauer"]} s, Zustand {g["mb"]} MB.')
     z += ['', '## Aufgaben', ''] + [f'- **{t["id"]}** {t["titel"]}: „{t["eingabe"]}“' for t in aufg]
     z += ['', '## Häufig verfehlte Prüfungen', '']
     for e in ergebnisse:

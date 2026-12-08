@@ -39,3 +39,10 @@ Das Modell sieht keine Dateien vorab, es ruft selbst Werkzeuge auf (Ordner, Such
   verlinkte Welt-Einträge; mechanisch aus den Dateien). Hilfen: Eine wiederholte Abfrage wird nicht erneut ausgeführt,
   ein falscher Pfad zeigt den nächsthöheren vorhandenen Ordner. Temperatur 0.6, Kontext 49152.
 - `--stufe basis`: Stand vom 2026-12-06 zum Vergleich (Teil der AGENTS.md, festes Antwortformat ohne Denken, Temperatur 0).
+
+**Grundstand (ab Stufe neu, Standard):** Regeln, Anleitung und Almanach-Karte stehen fest vorn. Das Modell liest sie einmal ein,
+die App speichert seinen Zustand (`app/kern/grundstand.py`, Datei unter `$GMA_HOME/cache/<modell>/`) und lädt ihn bei jeder
+Eingabe in Sekunden. Was sich seit dem Speichern an der Karte geändert hat, hängt die App als kurzen Nachtrag an (mechanisch
+durch Vergleich). Neu eingelesen wird auf Wunsch (`auffrischen()`), bei geänderten Regeln/Modell/Einstellungen oder wenn der
+Nachtrag größer als 2.000 Tokens wird. Innerhalb einer Eingabe hängt der Fortsetzer (`agent.py`) je Schritt nur das Neue an.
+`--ohne-grundstand` schaltet das für Vergleiche ab.

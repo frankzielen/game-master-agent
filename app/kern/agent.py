@@ -214,6 +214,11 @@ class Fortsetzer:
             if i >= 0:
                 tokens = stand + self._tok(prompt[i + len(self.letzte):])
                 self.wiederverwendet += len(stand)
+        gs = getattr(llm, '_gma_grundstand', None)
+        if tokens is None and gs is not None and gs.zustand and prompt.startswith(gs.zustand[0]):
+            prefix_text, prefix_tokens = gs.laden()
+            tokens = list(prefix_tokens) + self._tok(prompt[len(prefix_text):])
+            self.wiederverwendet += len(prefix_tokens)
         if tokens is None:
             tokens = self._tok(prompt)
         kw = dict(prompt=tokens, max_tokens=max_tokens, temperature=temperature, top_p=top_p, top_k=top_k,
@@ -273,14 +278,21 @@ def _fragen(llm, nachrichten, schema, max_tokens, temperatur, denken, protokoll=
 
 
 def einordnen(llm, almanach, system, eingabe, n_ctx, max_schritte=14, temperatur=0.0, protokoll=None,
-              denken=False, karte=None, hilfen=False):
+              denken=False, karte=None, hilfen=False, grundstand=None):
     """Führt die Agent-Schleife aus. Gibt dict mit ergebnis, schritte, erzeugt zurück.
     denken: das Modell darf vor jeder Antwort frei nachdenken. karte: Almanach-Karte als Startwissen.
     hilfen: wiederholte Abfragen werden nicht erneut ausgeführt, falsche Pfade zeigen den nächsthöheren Ordner."""
     alm = Almanach(almanach, hilfen=hilfen)
-    start = f'Eingabe der Spielleitung:\n{eingabe}\n\n' + (karte + '\n\n' if karte else '') + alm.ordner('')
-    nachrichten = [{'role': 'system', 'content': system + '\n\n' + ANLEITUNG},
-                   {'role': 'user', 'content': start}]
+    if grundstand is not None:
+        # Fester Teil (Regeln, Anleitung, Karte, oberste Ebene) vorn und gespeichert; danach nur Nachtrag und Eingabe
+        llm._gma_grundstand = grundstand
+        systemtext, nachtrag = grundstand.vorbereiten()
+        start = (nachtrag + '\n\n' if nachtrag else '') + f'Eingabe der Spielleitung:\n{eingabe}'
+        nachrichten = [{'role': 'system', 'content': systemtext}, {'role': 'user', 'content': start}]
+    else:
+        start = f'Eingabe der Spielleitung:\n{eingabe}\n\n' + (karte + '\n\n' if karte else '') + alm.ordner('')
+        nachrichten = [{'role': 'system', 'content': system + '\n\n' + ANLEITUNG},
+                       {'role': 'user', 'content': start}]
     schritte, erzeugt, gesehen = [], 0, set()
 
     def tokens():

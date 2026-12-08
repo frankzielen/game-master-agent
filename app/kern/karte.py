@@ -47,9 +47,30 @@ def _links(text, rel):
     return ziele
 
 
+KOPF = ('Almanach-Karte (von der App aus den Dateien zusammengestellt). Je Zeile: Pfad · Überschrift · Kurznamen · '
+        'Abenteuer, in denen es vorkommt · Kurzbeschreibung · → Welt-Einträge, auf die verlinkt wird.\n'
+        'Die Karte ist nur ein Überblick. Lies eine Datei, bevor du dich auf ihren Inhalt beziehst.')
+
+
 def bauen(root):
     """Gibt die Karte als Text zurück."""
-    zeilen, vorlagen = [], []
+    vorlagen, zeilen = eintraege(root)
+    return KOPF + '\n\nVorlagen: ' + ', '.join(vorlagen) + '\n\n' + '\n'.join(zeilen.values())
+
+
+def nachtrag(alt, neu):
+    """Unterschied zweier Karten (je {pfad: zeile}) als Text: neue, geänderte und entfernte Einträge. Rein mechanisch."""
+    z = [neu[p] for p in neu if alt.get(p) != neu[p]]
+    weg = [p for p in alt if p not in neu]
+    if not z and not weg:
+        return ''
+    return ('Nachtrag zur Almanach-Karte (seit dem gespeicherten Stand neu oder geändert; diese Zeilen ersetzen die alten):\n'
+            + '\n'.join(z) + ('\nEntfernt: ' + ', '.join(weg) if weg else ''))
+
+
+def eintraege(root):
+    """Gibt (vorlagen, {pfad: zeile}) zurück."""
+    zeilen, vorlagen = {}, []
     for dp, dn, fn in os.walk(root):
         dn[:] = sorted(d for d in dn if not d.startswith('.') and d not in AUSLASSEN)
         for f in sorted(fn):
@@ -75,8 +96,5 @@ def bauen(root):
             l = [] if f == 'README.md' else _links(rumpf, rel)
             if l:
                 teile.append('→ ' + ', '.join(l))
-            zeilen.append(' · '.join(teile))
-    kopf = ('Almanach-Karte (von der App aus den Dateien zusammengestellt). Je Zeile: Pfad · Überschrift · Kurznamen · '
-            'Abenteuer, in denen es vorkommt · Kurzbeschreibung · → Welt-Einträge, auf die verlinkt wird.\n'
-            'Die Karte ist nur ein Überblick. Lies eine Datei, bevor du dich auf ihren Inhalt beziehst.')
-    return kopf + '\n\nVorlagen: ' + ', '.join(vorlagen) + '\n\n' + '\n'.join(zeilen)
+            zeilen[rel] = ' · '.join(teile)
+    return vorlagen, zeilen
