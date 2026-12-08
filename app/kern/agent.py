@@ -177,9 +177,11 @@ class Fortsetzer:
     """Hält den schon eingelesenen Text im Modell und hängt nur Neues an (rein mechanisch).
 
     Hintergrund: Bei Modellen mit hybrider Bauart (z. B. Qwen3.5/3.6) kann llama.cpp einen gespeicherten Zustand
-    nicht teilweise zurücksetzen und liest sonst bei jedem Schritt den ganzen Verlauf neu ein. Hier wird der Verlauf
-    mit der Chat-Vorlage des Modells zu Text gemacht. Beginnt er mit genau dem Text, der schon im Modell steht,
-    werden nur die neuen Tokens angehängt; sonst wird alles neu eingelesen (langsamer, aber richtig)."""
+    nicht teilweise zurücksetzen und liest sonst bei jedem Schritt den ganzen Verlauf neu ein. Die Chat-Vorlage
+    schreibt frühere Antworten oft etwas anders als beim Erzeugen (z. B. ohne <think>). Deshalb bleibt der Zustand
+    im Modell, wie er ist, und nur das Neue wird angehängt. Ist es dieselbe Sitzung,
+    werden nur die neuen Tokens angehängt; sonst wird alles neu eingelesen (langsamer, aber richtig).
+    Der Abgleich erfolgt über die letzte Antwort: Alles im neuen Prompt hinter ihr ist neu."""
 
     def __init__(self, llm):
         from llama_cpp.llama_chat_format import Jinja2ChatFormatter
@@ -191,21 +193,28 @@ class Fortsetzer:
             bos_token=llm._model.token_get_text(bos) if bos != -1 else '',
             stop_token_ids=[eos])
         self.wiederverwendet = 0
+        self.letzte = None   # Text der letzten Antwort, wie er im Verlauf wieder erscheint
+        self.anfang = None   # Anfang des letzten Prompts (gleiche Sitzung?)
 
     def _tok(self, text):
         return self.llm.tokenize(text.encode('utf-8'), add_bos=False, special=True)
 
     def chat(self, messages, max_tokens, temperature, top_p=0.95, top_k=20, presence_penalty=0.0, schema=None):
+        """Hängt an den Zustand im Modell nur an, was nach der letzten Antwort neu dazukam.
+        Der Zustand bleibt so, wie das Modell ihn gesehen hat; die Vorlage liefert nur das Stück hinter der
+        letzten Antwort (Ende der Antwort, neue Nachricht, Beginn der nächsten Antwort)."""
         from llama_cpp import LlamaGrammar
         llm = self.llm
         f = self.fmt(messages=messages)
         prompt = f.prompt
         stand = list(llm._input_ids[:llm.n_tokens]) if llm.n_tokens else []
-        stand_text = llm.detokenize(stand, special=True).decode('utf-8', 'ignore') if stand else ''
-        if stand and prompt.startswith(stand_text):
-            tokens = stand + self._tok(prompt[len(stand_text):])
-            self.wiederverwendet += len(stand)
-        else:
+        tokens = None
+        if stand and self.letzte and self.anfang and prompt.startswith(self.anfang):
+            i = prompt.rfind(self.letzte)
+            if i >= 0:
+                tokens = stand + self._tok(prompt[i + len(self.letzte):])
+                self.wiederverwendet += len(stand)
+        if tokens is None:
             tokens = self._tok(prompt)
         kw = dict(prompt=tokens, max_tokens=max_tokens, temperature=temperature, top_p=top_p, top_k=top_k,
                   presence_penalty=presence_penalty, stop=f.stop)
@@ -214,7 +223,10 @@ class Fortsetzer:
         if schema:
             kw['grammar'] = LlamaGrammar.from_json_schema(json.dumps(schema), verbose=False)
         r = llm.create_completion(**kw)
-        return {'choices': [{'message': {'content': r['choices'][0]['text']}}], 'usage': r.get('usage', {})}
+        text = r['choices'][0]['text']
+        self.anfang = prompt[:min(len(prompt), 4000)]
+        self.letzte = text.strip() or None
+        return {'choices': [{'message': {'content': text}}], 'usage': r.get('usage', {})}
 
 
 def _chat(llm, messages, schema=None, **kw):
