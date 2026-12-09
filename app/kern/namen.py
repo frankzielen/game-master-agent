@@ -125,7 +125,7 @@ def _rel(von, zu):
 def verlinken(md, datei, idx, verweise=(), root=None):
     """Gibt (neuer_text, aenderungen) zurück. datei = Pfad relativ zum Almanach."""
     log = []
-    nach_datei = {posixpath.basename(e['pfad']): e for e in idx if e['art'] != 'abenteuer'}
+    nach_datei = {posixpath.basename(e['pfad']): e for e in idx if e['art'] not in ('abenteuer', 'datei')}
 
     def reparieren(m):
         text, href = m.group(1), m.group(2)

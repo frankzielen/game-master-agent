@@ -26,7 +26,7 @@ SCHRITT_SCHEMA = {'type': 'object', 'properties': {
     'required': ['werkzeug', 'argument', 'ueberlegung']}
 
 VERWEIS = {'type': 'object', 'properties': {
-    'textstelle': {'type': 'string', 'description': 'Stelle in deinem Text, Buchstabe für Buchstabe'},
+    'textstelle': {'type': 'string', 'description': 'nur der Name oder Begriff, Buchstabe für Buchstabe wie in deinem Text (z. B. Vela Brandt), kein ganzer Satz'},
     'eintrag': {'type': 'string', 'description': 'Pfad der Datei des gemeinten Eintrags'}},
     'required': ['textstelle', 'eintrag']}
 
@@ -59,7 +59,7 @@ Werkzeuge (je Schritt genau eins):
 Vorgehen: Finde zuerst heraus, welche Einträge, Abenteuer und Dateien die Eingabe betrifft. Suche dabei auch nach Teilen von Namen, denn die Eingabe kann falsch erkannte Namen enthalten. Lies die betroffenen Dateien und die passende Vorlage aus _vorlagen/, bevor du etwas anlegst oder änderst. Erfinde nichts.
 Zur Einordnung: Du schreibst nichts selbst, sondern beschreibst die Änderungen; die App zeigt sie der Spielleitung zur Bestätigung.
 - Namen schreibst du wie in den Dateien, in natürlichem Deutsch (gebeugt oder als Kurzform, wo es passt). Steht ein Name in der Eingabe falsch, trage ihn unter „korrekturen“ ein.
-- Links setzt die App: Trage je Änderung unter „verweise“ jede Stelle deines Textes ein, die einen Eintrag meint, mit dem Pfad seiner Datei. Schreibe selbst keine Links, außer sie stehen so in der Vorlage.
+- Links setzt die App: Trage je Änderung unter „verweise“ jede Stelle deines Textes ein, die einen Eintrag meint, mit dem Pfad seiner Datei. Als Stelle nur den Namen oder Begriff, wie er im Text steht, keinen ganzen Satz. Schreibe selbst keine Links, außer sie stehen so in der Vorlage.
 - Datum und Stand einer Zeile in ideen-eingang.md setzt die App; schreibe dort nur die Spalten Idee und Prüfung, getrennt durch „ | “.'''
 
 
@@ -392,6 +392,11 @@ def _pufferzeilen(text, datum=None):
     return '\n'.join(aus)
 
 
+def _im_almanach(almanach, pfad):
+    voll = os.path.realpath(os.path.join(almanach, pfad))
+    return voll.startswith(os.path.realpath(almanach) + os.sep) and os.path.isfile(voll)
+
+
 def nacharbeiten(ergebnis, almanach, idx=None):
     """App-Seite nach dem Modell: prüfen, Schreibweisen (nur markierte) ersetzen, Links setzen.
     Gibt (ergebnis, log) zurück. Schreibt nichts auf die Platte."""
@@ -399,6 +404,19 @@ def nacharbeiten(ergebnis, almanach, idx=None):
     pfade = {e['pfad']: e for e in idx}
     log = []
     ersatz = []
+    # Linkziele: Einträge, jede vorhandene Datei im Almanach und Dateien, die diese Antwort neu anlegt
+    neu = {(a.get('datei') or '').strip('/') for a in ergebnis.get('aenderungen') or [] if a.get('art') == 'neu'}
+
+    def ziel_eintrag(ziel):
+        if ziel in pfade:
+            return pfade[ziel]
+        if ziel.endswith('.md') and (ziel in neu or _im_almanach(almanach, ziel)):
+            e = dict(name=posixpath.basename(ziel), alias=[], pfad=ziel, art='datei')
+            pfade[ziel] = e
+            idx.append(e)
+            return e
+        return None
+    idx = list(idx)
     for k in ergebnis.get('korrekturen') or []:
         e = pfade.get((k.get('eintrag') or '').strip('/'))
         if e and k.get('falsch') and e['art'] != 'abenteuer':
@@ -423,7 +441,7 @@ def nacharbeiten(ergebnis, almanach, idx=None):
         gueltig = []
         for v in a.get('verweise') or []:
             ziel = (v.get('eintrag') or '').strip('/')
-            if ziel in pfade:
+            if ziel_eintrag(ziel):
                 gueltig.append({'textstelle': v.get('textstelle', ''), 'eintrag': ziel})
             else:
                 log.append(f'Verweis verworfen (Eintrag unbekannt): {v.get("textstelle")} → {ziel}')
