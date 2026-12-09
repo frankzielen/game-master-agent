@@ -11,17 +11,19 @@ Ablauf je Eingabe:
 
 Grundsatz: Verstehen und Entscheiden macht das Modell, die Werkzeuge sind rein mechanisch.
 """
-import os, re, json, posixpath, datetime
+import os, re, json, random, posixpath, datetime
 from . import namen as N
 
 MAX_LESEN = 7000      # Zeichen je gelesener Datei
 MAX_TREFFER = 25      # Zeilen je Suche
 
+# Reihenfolge zählt: die Grammatik erzeugt die Felder in dieser Reihenfolge. Werkzeug und Argument stehen vorn,
+# damit eine zu lange Überlegung den Schritt nicht unbrauchbar macht.
 SCHRITT_SCHEMA = {'type': 'object', 'properties': {
-    'ueberlegung': {'type': 'string', 'description': 'ein kurzer Satz: was du als Nächstes wissen musst und warum'},
     'werkzeug': {'type': 'string', 'enum': ['ordner', 'suchen', 'lesen', 'fertig']},
-    'argument': {'type': 'string', 'description': 'ordner/lesen: Pfad relativ zum Almanach; suchen: Suchbegriff; fertig: leer'}},
-    'required': ['ueberlegung', 'werkzeug', 'argument']}
+    'argument': {'type': 'string', 'description': 'ordner/lesen: Pfad relativ zum Almanach; suchen: Suchbegriff; fertig: leer'},
+    'ueberlegung': {'type': 'string', 'description': 'ein kurzer Satz: warum dieser Schritt'}},
+    'required': ['werkzeug', 'argument', 'ueberlegung']}
 
 VERWEIS = {'type': 'object', 'properties': {
     'textstelle': {'type': 'string', 'description': 'Stelle in deinem Text, Buchstabe für Buchstabe'},
@@ -161,6 +163,28 @@ def _json(text):
             return None
 
 
+_JSTR = r'"((?:[^"\\]|\\.)*)"'
+
+
+def _schritt_teilweise(text):
+    """Abgeschnittene Schritt-Antwort: Werkzeug und Argument herauslesen, wenn beide vollständig dastehen."""
+    text = (text or '').rsplit('</think>', 1)[-1]
+    w = re.search(r'"werkzeug"\s*:\s*' + _JSTR, text)
+    a = re.search(r'"argument"\s*:\s*' + _JSTR, text)
+    if not (w and a):
+        return None
+    try:
+        return {'werkzeug': json.loads('"' + w.group(1) + '"'), 'argument': json.loads('"' + a.group(1) + '"'),
+                'ueberlegung': '(abgeschnitten)'}
+    except Exception:
+        return None
+
+
+def _zufall(temperatur):
+    """Eigener Zufallswert je Aufruf; sonst setzt das Laden eines gespeicherten Zustands den Zufall gleich."""
+    return random.randrange(1, 2 ** 31) if temperatur and temperatur > 0 else None
+
+
 def _gueltig(d, schema):
     if not isinstance(d, dict) or any(k not in d for k in schema['required']):
         return False
@@ -222,7 +246,7 @@ class Fortsetzer:
         if tokens is None:
             tokens = self._tok(prompt)
         kw = dict(prompt=tokens, max_tokens=max_tokens, temperature=temperature, top_p=top_p, top_k=top_k,
-                  presence_penalty=presence_penalty, stop=f.stop)
+                  presence_penalty=presence_penalty, stop=f.stop, seed=_zufall(temperature))
         if getattr(f, 'stopping_criteria', None):
             kw['stopping_criteria'] = f.stopping_criteria
         if schema:
@@ -247,7 +271,7 @@ def _chat(llm, messages, schema=None, **kw):
         return fs.chat(messages, schema=schema, **kw)
     if schema:
         kw['response_format'] = {'type': 'json_object', 'schema': schema}
-    return llm.create_chat_completion(messages=messages, **kw)
+    return llm.create_chat_completion(messages=messages, seed=_zufall(kw.get('temperature')), **kw)
 
 
 def _fragen(llm, nachrichten, schema, max_tokens, temperatur, denken, protokoll=None):
@@ -274,6 +298,8 @@ def _fragen(llm, nachrichten, schema, max_tokens, temperatur, denken, protokoll=
     erzeugt += r.get('usage', {}).get('completion_tokens', 0)
     roh = r['choices'][0]['message'].get('content') or ''
     d = _json(roh)
+    if not _gueltig(d, schema) and schema is SCHRITT_SCHEMA:
+        d = _schritt_teilweise(roh)
     return (d if _gueltig(d, schema) else None), roh, erzeugt, gedacht
 
 
@@ -293,7 +319,7 @@ def einordnen(llm, almanach, system, eingabe, n_ctx, max_schritte=14, temperatur
         start = f'Eingabe der Spielleitung:\n{eingabe}\n\n' + (karte + '\n\n' if karte else '') + alm.ordner('')
         nachrichten = [{'role': 'system', 'content': system + '\n\n' + ANLEITUNG},
                        {'role': 'user', 'content': start}]
-    schritte, erzeugt, gesehen = [], 0, set()
+    schritte, erzeugt, gesehen, ungueltig = [], 0, set(), 0
 
     def tokens():
         return sum(len(llm.tokenize(m['content'].encode('utf-8'))) for m in nachrichten) + 8 * len(nachrichten)
@@ -312,7 +338,16 @@ def einordnen(llm, almanach, system, eingabe, n_ctx, max_schritte=14, temperatur
         if protokoll:
             protokoll(f'      {w}({arg})' + ('' if s else f'  [ungültig: {roh[-120:]!r}]'))
         # Verlauf nur mit der Entscheidung, ohne die Gedanken (spart Kontext)
-        nachrichten.append({'role': 'assistant', 'content': roh.strip() if s else json.dumps(s, ensure_ascii=False)})
+        nachrichten.append({'role': 'assistant', 'content': roh.strip() or json.dumps(s, ensure_ascii=False)})
+        if not s:
+            # Ungültig (meist zu lang): Hinweis statt Abbruch; nach drei ungültigen Schritten in Folge Schluss
+            ungueltig += 1
+            if ungueltig >= 3:
+                break
+            nachrichten.append({'role': 'user', 'content': 'Deine Antwort war unvollständig (zu lang). Antworte kürzer: '
+                                'zuerst werkzeug und argument, die Überlegung in einem Satz.'})
+            continue
+        ungueltig = 0
         if w == 'fertig' or w not in ('ordner', 'suchen', 'lesen'):
             break
         schluessel = (w, arg.strip('/').lower())

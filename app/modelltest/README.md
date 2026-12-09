@@ -46,3 +46,8 @@ Eingabe in Sekunden. Was sich seit dem Speichern an der Karte geändert hat, hä
 durch Vergleich). Neu eingelesen wird auf Wunsch (`auffrischen()`), bei geänderten Regeln/Modell/Einstellungen oder wenn der
 Nachtrag größer als 2.000 Tokens wird. Innerhalb einer Eingabe hängt der Fortsetzer (`agent.py`) je Schritt nur das Neue an.
 `--ohne-grundstand` schaltet das für Vergleiche ab.
+
+**Schritte robust:** Im Schrittformat stehen Werkzeug und Argument vor der Überlegung. Schneidet die Längengrenze eine zu lange
+Überlegung ab, nutzt die App Werkzeug und Argument trotzdem. Ein ungültiger Schritt beendet die Suche nicht, das Modell bekommt
+den Hinweis, kürzer zu antworten (nach drei ungültigen Schritten in Folge ist Schluss). Jeder Aufruf erhält einen eigenen
+Zufallswert, damit Wiederholungen nach dem Laden des Grundstands nicht identisch ablaufen.
