@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GMA</title>
+<style>
+:root {
+  --bg: #f3f4f1; --panel: #e7e9e3; --card: #fbfbf9; --fg: #23262b; --muted: #636a72; --line: #cfd3cb;
+  --accent: #8a2c24; --accent-fg: #fff; --link: #2d5a73; --ok: #2f6b3a; --warn: #8a5a12; --code: #e9ebe5;
+  --display: Georgia, "Times New Roman", serif; --ui: system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #16191d; --panel: #1d2126; --card: #22272d; --fg: #e3e1da; --muted: #9aa0a6; --line: #30353c;
+  --accent: #d9776b; --accent-fg: #16191d; --link: #8cbcd4; --ok: #8fc79a; --warn: #e0b56a; --code: #1a1e23; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #16191d; --panel: #1d2126; --card: #22272d; --fg: #e3e1da; --muted: #9aa0a6; --line: #30353c;
+  --accent: #d9776b; --accent-fg: #16191d; --link: #8cbcd4; --ok: #8fc79a; --warn: #e0b56a; --code: #1a1e23; color-scheme: dark }
+* { box-sizing: border-box }
+html, body { height: 100% }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.45 var(--ui); display: flex; flex-direction: column }
+header { display: flex; align-items: center; gap: 12px; padding: 8px 16px; border-bottom: 1px solid var(--line); background: var(--panel); flex-wrap: wrap }
+header h1 { font: 600 20px var(--display); margin: 0 8px 0 0; letter-spacing: .02em }
+header .info { color: var(--muted); font-size: 13px; flex: 1; min-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+button { font: inherit; border: 1px solid var(--line); background: var(--card); color: var(--fg); border-radius: 6px; padding: 6px 12px; cursor: pointer }
+button:hover:not(:disabled) { border-color: var(--muted) }
+button:disabled { opacity: .5; cursor: default }
+button.primaer { background: var(--accent); color: var(--accent-fg); border-color: var(--accent) }
+button.klein { padding: 2px 8px; font-size: 13px }
+main { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(360px, 520px); min-height: 0 }
+#links { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line) }
+.tabs { display: flex; gap: 4px; padding: 8px 12px 0 }
+.tabs button { border-bottom: none; border-radius: 6px 6px 0 0 }
+.tabs button.aktiv { background: var(--bg); border-color: var(--line); font-weight: 600 }
+#rahmen { flex: 1; border: 0; border-top: 1px solid var(--line); width: 100%; background: var(--bg) }
+#leer { flex: 1; display: none; align-items: center; justify-content: center; color: var(--muted); padding: 24px; text-align: center; border-top: 1px solid var(--line) }
+#rechts { overflow: auto; padding: 16px; display: flex; flex-direction: column; gap: 14px }
+.karte { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px }
+.karte h2 { font: 600 16px var(--display); margin: 0 0 8px }
+.karte h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 12px 0 4px }
+textarea, input[type=text] { width: 100%; font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 8px }
+textarea { min-height: 96px; resize: vertical }
+.zeile { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 8px }
+.muted { color: var(--muted); font-size: 13px }
+.status { display: flex; gap: 8px; align-items: flex-start }
+.punkt { width: 10px; height: 10px; border-radius: 50%; background: var(--muted); margin-top: 5px; flex: none }
+.punkt.bereit { background: var(--ok) } .punkt.fehler { background: var(--accent) }
+.punkt.arbeit { background: var(--warn); animation: puls 1.2s infinite }
+@keyframes puls { 50% { opacity: .3 } }
+.aenderung { border-top: 1px solid var(--line); padding-top: 8px; margin-top: 8px }
+.aenderung code { font-size: 13px; word-break: break-all }
+.art { font-size: 12px; padding: 1px 6px; border-radius: 4px; background: var(--code); margin-right: 6px }
+pre { background: var(--code); padding: 8px; border-radius: 6px; white-space: pre-wrap; word-break: break-word; font-size: 13px; max-height: 260px; overflow: auto; margin: 6px 0 0 }
+.hinweis { color: var(--warn); font-size: 13px }
+.gesperrt { opacity: .6 }
+.widerspruch { color: var(--accent); font-weight: 600 }
+ul { margin: 4px 0; padding-left: 20px }
+details summary { cursor: pointer; color: var(--muted); font-size: 13px }
+.verlauf li { margin-bottom: 6px }
+.fehler { color: var(--accent) }
+#protokoll { font: 12px/1.4 ui-monospace, Menlo, Consolas, monospace; color: var(--muted); max-height: 160px; overflow: auto; white-space: pre-wrap }
+@media (max-width: 860px) { main { grid-template-columns: 1fr } #links { min-height: 60vh; border-right: 0; border-bottom: 1px solid var(--line) } }
+</style>
+</head>
+<body>
+<header>
+  <h1>GMA</h1>
+  <span class="info" id="info"></span>
+  <button id="bauen" title="Beide Websites aus dem aktuellen Almanach bauen">Websites neu bauen</button>
+  <button id="einlesen" title="Regeln und Almanach-Karte frisch einlesen (passiert sonst automatisch beim Beenden)">Neu einlesen</button>
+  <button id="beenden">Beenden</button>
+</header>
+<main>
+  <section id="links">
+    <div class="tabs"><button data-site="sl" class="aktiv">Spielleitung</button><button data-site="spieler">Spieler</button></div>
+    <iframe id="rahmen" title="Almanach-Website"></iframe>
+    <div id="leer"></div>
+  </section>
+  <section id="rechts">
+    <div class="karte" id="start" hidden>
+      <h2>Almanach wählen</h2>
+      <p class="muted">Pfad zum Ordner deines Almanachs (der Ordner mit AGENTS.md), oder zum Ausprobieren eine Kopie des Beispiels.</p>
+      <input type="text" id="pfad" placeholder="/Users/…/mein-almanach">
+      <div class="zeile"><button class="primaer" id="pfad-ok">Öffnen</button><button id="beispiel">Beispiel ausprobieren</button></div>
+    </div>
+    <div class="karte">
+      <div class="status"><span class="punkt" id="punkt"></span><div><div id="stand">Starte …</div><div class="muted" id="unterstand"></div></div></div>
+      <div class="hinweis" id="ramhinweis" hidden></div>
+    </div>
+    <div class="karte" id="eingabe-karte">
+      <h2>Neue Eingabe</h2>
+      <textarea id="eingabe" placeholder="Idee, Ergänzung, Spielabend … (Diktat: Windows Win+H, Mac zweimal Fn)"></textarea>
+      <div class="zeile"><button class="primaer" id="senden">Einordnen</button><span class="muted">Strg+Enter</span></div>
+    </div>
+    <div id="vorschlag"></div>
+    <div class="karte"><h2>Übernommen</h2><ul class="verlauf" id="verlauf"></ul></div>
+    <details class="karte"><summary>Protokoll</summary><div id="protokoll"></div></details>
+  </section>
+</main>
+<script>
+const $ = s => document.querySelector(s);
+const esc = t => String(t ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let S = {}, site = 'sl', vorschlagId = null, siteStand = '';
+try { site = localStorage.getItem('gma-site') || 'sl' } catch (e) {}
+
+async function post(url, daten) {
+  const r = await fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(daten || {})});
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { alarm(j.fehler || 'Fehler'); throw new Error(j.fehler) }
+  return j;
+}
+function alarm(t) { $('#unterstand').innerHTML = `<span class="fehler">${esc(t)}</span>` }
+
+const PHASEN = {start: 'Starte …', laden: 'Modell wird geladen …', grundstand: 'Regeln und Karte werden eingelesen …',
+  bereit: 'Bereit', arbeitet: 'Arbeitet …', bauen: 'Websites werden gebaut …', fehler: 'Fehler'};
+
+function zeigeSite(neu) {
+  const da = site === 'sl' ? S.site_sl : S.site_spieler;
+  document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('aktiv', b.dataset.site === site));
+  if (!da) {
+    $('#rahmen').hidden = true; $('#leer').style.display = 'flex';
+    $('#leer').textContent = S.almanach ? 'Diese Website ist noch nicht gebaut. Oben auf „Websites neu bauen“ klicken.' : 'Noch kein Almanach gewählt.';
+    return;
+  }
+  $('#leer').style.display = 'none'; $('#rahmen').hidden = false;
+  const url = `/site/${site}/`;
+  if (neu || !$('#rahmen').src.endsWith(url)) $('#rahmen').src = url + '?t=' + Date.now();
+}
+
+function liste(titel, xs) { return xs && xs.length ? `<h3>${titel}</h3><ul>${xs.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '' }
+
+function zeigeVorschlag(v) {
+  const box = $('#vorschlag');
+  if (!v) { box.innerHTML = ''; vorschlagId = null; return }
+  if (v.id === vorschlagId) return;
+  vorschlagId = v.id;
+  const e = v.ergebnis || {};
+  const plan = v.plan || [];
+  const schreibbar = plan.some(p => p.ok);
+  let h = `<div class="karte"><h2>Vorschau</h2><div class="muted">Eingabe: ${esc(v.eingabe)}${v.kommentar ? `<br>Dein Kommentar: ${esc(v.kommentar)}` : ''} · ${v.dauer ?? '?'} s</div>`;
+  if (v.fehler) h += `<p class="fehler">Keine Einordnung: ${esc(v.fehler)}</p>`;
+  if (e.zusammenfassung) h += `<p>${esc(e.zusammenfassung)}</p>`;
+  if (e.widerspruch) h += `<p class="widerspruch">Widerspruch zum Almanach</p>`;
+  h += liste('Vorschläge', e.vorschlaege) + liste('Rückfragen', e.rueckfragen) + liste('Offene Punkte', e.offene_punkte);
+  if ((e.korrekturen || []).length) h += liste('Schreibweise korrigiert', e.korrekturen.map(k => `${k.falsch} → ${k.eintrag}`));
+  if (plan.length) h += `<h3>Änderungen</h3>`;
+  for (const p of plan) {
+    h += `<div class="aenderung ${p.ok ? '' : 'gesperrt'}"><span class="art">${p.art === 'neu' ? 'neue Datei' : 'ergänzen'}</span><code>${esc(p.datei)}</code>`
+      + (p.abschnitt && p.art !== 'neu' ? ` <span class="muted">unter „${esc(p.abschnitt)}“</span>` : '')
+      + p.hinweise.map(x => `<div class="hinweis">${esc(x)}</div>`).join('') + `<pre>${esc(p.text)}</pre></div>`;
+  }
+  if (!plan.length && !v.fehler) h += `<p class="muted">Keine Änderungen am Almanach.</p>`;
+  if ((v.schritte || []).length) h += `<details><summary>Was das Modell gelesen hat (${v.schritte.length} Schritte)</summary><pre>${esc(v.schritte.join('\n'))}</pre></details>`;
+  if ((v.nacharbeit || []).length) h += `<details><summary>Was die App ergänzt hat (Links, Schreibweisen)</summary><pre>${esc(v.nacharbeit.join('\n'))}</pre></details>`;
+  h += `<div class="zeile">${schreibbar ? '<button class="primaer" id="ueb">Übernehmen</button>' : ''}<button id="verw">Verwerfen …</button></div>
+    <div id="verwerfen-box" hidden><h3>${(e.rueckfragen || []).length ? 'Antwort oder Kommentar' : 'Warum verwerfen? (optional)'}</h3>
+    <textarea id="kommentar" placeholder="z. B. Nicht in den Plot, nur in den Ideen-Eingang."></textarea>
+    <div class="zeile"><button class="primaer" id="neu">Neu versuchen</button><button id="nur">Nur verwerfen</button></div></div></div>`;
+  box.innerHTML = h;
+  if ((e.rueckfragen || []).length) $('#verw').textContent = 'Antworten oder verwerfen …';
+  if ($('#ueb')) $('#ueb').onclick = async () => { await post('/api/uebernehmen', {id: v.id}); vorschlagId = null; aktualisieren() };
+  $('#verw').onclick = () => { $('#verwerfen-box').hidden = false; $('#kommentar').focus() };
+  $('#neu').onclick = async () => { await post('/api/verwerfen', {id: v.id, kommentar: $('#kommentar').value, neu: true}); vorschlagId = null; aktualisieren() };
+  $('#nur').onclick = async () => { await post('/api/verwerfen', {id: v.id, kommentar: $('#kommentar').value, neu: false}); vorschlagId = null; aktualisieren() };
+}
+
+function zeigeVerlauf(xs) {
+  $('#verlauf').innerHTML = xs.length ? xs.map(x => `<li><span class="muted">${esc(x.zeit)}</span> ${esc(x.zusammenfassung || x.eingabe)}
+    <div class="muted">${esc((x.dateien || []).join(', '))}</div>
+    ${x.rueckgaengig ? `<div class="muted">rückgängig gemacht ${esc(x.rueckgaengig)}${(x.uebersprungen || []).length ? ' (nicht zurückgesetzt, weil später geändert: ' + esc(x.uebersprungen.join(', ')) + ')' : ''}</div>`
+      : `<button class="klein" data-sid="${esc(x.sid)}">Rückgängig</button>`}</li>`).join('') : '<li class="muted">Noch nichts.</li>';
+  document.querySelectorAll('#verlauf button[data-sid]').forEach(b => b.onclick = async () => {
+    const r = await post('/api/rueckgaengig', {sid: b.dataset.sid});
+    if (r.uebersprungen.length) alarm('Nicht zurückgesetzt, weil danach noch geändert: ' + r.uebersprungen.join(', '));
+    aktualisieren();
+  });
+}
+
+async function aktualisieren() {
+  try { S = await (await fetch('/api/status')).json() } catch (e) { $('#stand').textContent = 'App beendet'; $('#punkt').className = 'punkt'; return }
+  const p = S.phase;
+  $('#start').hidden = !!S.almanach;
+  $('#info').textContent = [S.almanach, S.modell, S.ram ? S.ram + ' GB' : ''].filter(Boolean).join(' · ');
+  $('#punkt').className = 'punkt ' + (p === 'bereit' ? 'bereit' : p === 'fehler' ? 'fehler' : S.almanach ? 'arbeit' : '');
+  $('#stand').textContent = S.almanach ? PHASEN[p] || p : 'Bitte einen Almanach wählen';
+  if (!$('#unterstand').querySelector('.fehler') || p !== 'bereit') $('#unterstand').textContent = S.fehler || S.meldung || '';
+  $('#ramhinweis').hidden = !S.ram_knapp;
+  $('#ramhinweis').textContent = `Dieser Rechner hat ${S.ram} GB Arbeitsspeicher. GMA braucht mindestens 32 GB; es kann sehr langsam werden oder abbrechen.`;
+  const bereit = p === 'bereit';
+  $('#senden').disabled = !bereit || !!S.vorschlag;
+  $('#einlesen').disabled = !bereit;
+  $('#bauen').disabled = !S.almanach || p === 'bauen' || p === 'arbeitet';
+  $('#bauen').textContent = 'Websites neu bauen' + (S.seit_bau ? ` (${S.seit_bau} ${S.seit_bau === 1 ? 'Änderung' : 'Änderungen'})` : '');
+  zeigeVorschlag(S.vorschlag);
+  zeigeVerlauf(S.verlauf || []);
+  $('#protokoll').textContent = (S.log || []).map(l => `${l.zeit} ${l.text}`).join('\n');
+  const stand = `${S.site_sl}${S.site_spieler}`;
+  zeigeSite(stand !== siteStand && siteStand !== '');
+  siteStand = stand;
+}
+
+document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
+  site = b.dataset.site; try { localStorage.setItem('gma-site', site) } catch (e) {}
+  zeigeSite(true);
+});
+$('#senden').onclick = async () => {
+  const t = $('#eingabe').value.trim(); if (!t) return;
+  await post('/api/eingabe', {text: t}); $('#eingabe').value = ''; aktualisieren();
+};
+$('#eingabe').addEventListener('keydown', e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) $('#senden').click() });
+$('#bauen').onclick = async () => { $('#bauen').disabled = true; $('#bauen').textContent = 'Baue …'; await post('/api/bauen'); siteStand = ''; await aktualisieren(); zeigeSite(true) };
+$('#einlesen').onclick = async () => { await post('/api/neu_einlesen'); aktualisieren() };
+$('#beenden').onclick = async () => {
+  if (!confirm('GMA beenden? Falls sich der Almanach geändert hat, liest die App vorher Regeln und Karte neu ein (auf dem Mac etwa 30 s).')) return;
+  await post('/api/beenden'); $('#stand').textContent = 'Wird beendet …';
+};
+$('#pfad-ok').onclick = async () => { await post('/api/almanach', {pfad: $('#pfad').value.trim()}); aktualisieren() };
+$('#beispiel').onclick = async () => { await post('/api/almanach', {beispiel: true}); aktualisieren() };
+aktualisieren();
+setInterval(aktualisieren, 2000);
+</script>
+</body>
+</html>
