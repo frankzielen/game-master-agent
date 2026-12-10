@@ -57,7 +57,7 @@ ANLEITUNG = '''Du arbeitest wie ein Agent: Du siehst den Almanach nicht, sondern
 Werkzeuge (je Schritt genau eins):
 - ordner: zeigt Unterordner und Dateien eines Ordners (Argument: Pfad, leer für die oberste Ebene)
 - suchen: Volltextsuche in allen Markdown-Dateien des Almanachs (ohne Regelwerk), zeigt Datei und Zeile (Argument: Suchbegriff, ein Wort oder Wortteil wirkt am besten; Groß-/Kleinschreibung egal)
-- regeln: dieselbe Suche, aber nur im Regelwerk (systeme/<system>/srd/, z. B. Monster, Zauber, Ausrüstung, Regelbegriffe), wenn du eine Regel oder einen Spielwert nachschlagen musst
+- regeln: dieselbe Suche, aber nur im Regelwerk (systeme/<system>/srd/, z. B. Monster, Zauber, Ausrüstung, Regelbegriffe). Nur verwenden, wenn die Eingabe Spielwerte oder Regeln betrifft und die Rechenregeln im Systemprofil dafür nicht reichen; bei Erzählung, Plot, Orten oder Beziehungen nie
 - lesen: zeigt eine Datei (Argument: Pfad relativ zum Almanach)
 - fertig: du weißt genug und schreibst deine Einordnung
 Vorgehen: Finde zuerst heraus, welche Einträge, Abenteuer und Dateien die Eingabe betrifft. Suche dabei auch nach Teilen von Namen, denn die Eingabe kann falsch erkannte Namen enthalten. Lies die betroffenen Dateien und die passende Vorlage aus _vorlagen/, bevor du etwas anlegst oder änderst. Erfinde nichts.
