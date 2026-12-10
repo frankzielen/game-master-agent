@@ -4,6 +4,9 @@ Rein mechanisch:
 - „neu“ legt eine Datei an (nie über eine vorhandene).
 - „ergaenzen“ hängt den Text am Ende des genannten Abschnitts an (Überschrift ohne # und Groß-/Kleinschreibung
   verglichen). Gibt es den Abschnitt nicht, kommt der Text ans Dateiende, und die Vorschau sagt das.
+- „ersetzen“ tauscht die wörtlich genannte alte Stelle gegen den neuen Text, nur wenn es sie genau einmal gibt
+  (Leerraum-Unterschiede wie Zeilenumbrüche oder Tabellen-Abstände zählen nicht). Sonst ändert die App nichts.
+- Mehrere Änderungen an derselben Datei wirken nacheinander auf denselben Stand.
 - Gesperrt sind Pfade außerhalb des Almanachs und das System des Almanachs (Regeln, Vorlagen, Werkzeuge, Einstellungen).
 - Vor dem Schreiben sichert die App jede betroffene Datei; „Rückgängig“ stellt den Stand davor wieder her.
 """
@@ -70,45 +73,86 @@ def _einfuegen(alt, abschnitt, text):
     return (inhalt if inhalt.endswith('\n') else inhalt + '\n'), None
 
 
+def _ersetzen(alt_inhalt, stelle, text):
+    """Ersetzt die Stelle, wenn es sie genau einmal gibt. Gibt (neuer Inhalt oder None, Hinweis) zurück."""
+    stelle = (stelle or '').strip('\n')
+    if not stelle.strip():
+        return None, 'Ersetzen ohne alte Stelle, nichts geändert'
+    n = alt_inhalt.count(stelle)
+    if n == 1:
+        return alt_inhalt.replace(stelle, text.strip('\n')), None
+    if n == 0:
+        # gleiche Wörter, beliebiger Leerraum dazwischen (rein mechanisch)
+        teile = stelle.split()
+        muster = r'\s+'.join(re.escape(t) for t in teile)
+        treffer = list(re.finditer(muster, alt_inhalt))
+        n = len(treffer)
+        if n == 1:
+            m = treffer[0]
+            return alt_inhalt[:m.start()] + text.strip('\n') + alt_inhalt[m.end():], None
+    if n == 0:
+        return None, 'Alte Stelle steht so nicht in der Datei, nichts geändert'
+    return None, f'Alte Stelle kommt {n}-mal vor, nicht eindeutig, nichts geändert'
+
+
 def planen(ergebnis, almanach):
-    """Vorschau: je Änderung Datei, Art, eingefügter Text, neuer Inhalt und Hinweise. Schreibt nichts."""
+    """Vorschau: je Änderung Datei, Art, alter und neuer Text, Begründung, Hinweise. Schreibt nichts.
+    Änderungen an derselben Datei bauen aufeinander auf; neu_inhalt einer Änderung ist der Stand danach."""
     plan = []
+    stand = {}   # rel -> (Inhalt oder None, Hash auf der Platte)
     for a in ergebnis.get('aenderungen') or []:
         rel = (a.get('datei') or '').strip().strip('/').replace('\\', '/')
-        e = dict(datei=rel, art=a.get('art'), abschnitt=a.get('abschnitt') or '', text=a.get('text') or '',
-                 hinweise=[], ok=False)
+        e = dict(datei=rel, art=a.get('art'), abschnitt=a.get('abschnitt') or '', alt=a.get('alt') or '',
+                 text=a.get('text') or '', begruendung=a.get('begruendung') or '', hinweise=[], ok=False)
         plan.append(e)
         grund = _sperre(rel)
         p = None if grund else _voll(almanach, rel)
         if grund or not p:
             e['hinweise'].append('Gesperrt: ' + (grund or 'liegt außerhalb des Almanachs'))
             continue
-        da = os.path.isfile(p)
-        alt = open(p, encoding='utf-8').read() if da else None
+        if rel not in stand:
+            platte = open(p, encoding='utf-8').read() if os.path.isfile(p) else None
+            stand[rel] = (platte, _hash(platte) if platte is not None else None)
+        alt, platte_hash = stand[rel]
         if a.get('art') == 'neu':
-            if da:
+            if alt is not None:
                 e['hinweise'].append('Datei gibt es schon, sie wird nicht überschrieben')
                 continue
-            e['neu_inhalt'] = e['text'].rstrip('\n') + '\n'
+            inhalt = e['text'].rstrip('\n') + '\n'
         elif a.get('art') == 'ergaenzen':
-            if not da:
+            if alt is None:
                 e['hinweise'].append('Datei gibt es nicht, nichts zu ergänzen')
                 continue
-            e['neu_inhalt'], h = _einfuegen(alt, e['abschnitt'], e['text'])
+            inhalt, h = _einfuegen(alt, e['abschnitt'], e['text'])
             if h:
                 e['hinweise'].append(h)
+        elif a.get('art') == 'ersetzen':
+            if alt is None:
+                e['hinweise'].append('Datei gibt es nicht, nichts zu ersetzen')
+                continue
+            inhalt, h = _ersetzen(alt, e['alt'], e['text'])
+            if inhalt is None:
+                e['hinweise'].append(h)
+                continue
         else:
             e['hinweise'].append(f'Unbekannte Art „{a.get("art")}“')
             continue
-        e['alt_hash'] = _hash(alt) if da else None
+        stand[rel] = (inhalt, platte_hash)
+        e['neu_inhalt'] = inhalt
+        e['alt_hash'] = platte_hash
         e['ok'] = True
     return plan
 
 
 def uebernehmen(plan, almanach, sicherung_ordner, eingabe=''):
-    """Schreibt alle gültigen Einträge des Plans. Vorher Sicherung. Gibt (sicherungs_id, geschriebene Pfade) zurück.
+    """Schreibt alle gültigen Einträge des Plans (je Datei den letzten Stand). Vorher Sicherung.
+    Gibt (sicherungs_id, geschriebene Pfade) zurück.
     Hat sich eine Datei seit der Vorschau geändert, bricht die App ab, ohne etwas zu schreiben."""
-    gueltig = [e for e in plan if e.get('ok')]
+    letzte = {}
+    for e in plan:
+        if e.get('ok'):
+            letzte[e['datei']] = e
+    gueltig = list(letzte.values())
     for e in gueltig:
         p = _voll(almanach, e['datei'])
         jetzt = _hash(open(p, encoding='utf-8').read()) if os.path.isfile(p) else None

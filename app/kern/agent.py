@@ -39,11 +39,13 @@ ERGEBNIS_SCHEMA = {'type': 'object', 'properties': {
     'widerspruch': {'type': 'boolean'},
     'aenderungen': {'type': 'array', 'items': {'type': 'object', 'properties': {
         'datei': {'type': 'string', 'description': 'Pfad relativ zum Almanach'},
-        'art': {'type': 'string', 'enum': ['neu', 'ergaenzen']},
+        'art': {'type': 'string', 'enum': ['neu', 'ergaenzen', 'ersetzen']},
         'abschnitt': {'type': 'string', 'description': 'bei ergaenzen: Überschrift, unter der der Text angehängt wird'},
-        'text': {'type': 'string', 'description': 'neu: vollständiger Inhalt; ergaenzen: nur der neue Text'},
+        'alt': {'type': 'string', 'description': 'bei ersetzen: die bisherige Stelle wörtlich aus der Datei; sonst leer'},
+        'text': {'type': 'string', 'description': 'neu: vollständiger Inhalt; ergaenzen: nur der neue Text; ersetzen: der neue Wortlaut der Stelle'},
+        'begruendung': {'type': 'string', 'description': 'bei abgeleiteten Werten: kurz, warum sich der Wert ändert; sonst leer'},
         'verweise': {'type': 'array', 'items': VERWEIS}},
-        'required': ['datei', 'art', 'abschnitt', 'text', 'verweise']}},
+        'required': ['datei', 'art', 'abschnitt', 'alt', 'text', 'begruendung', 'verweise']}},
     'rueckfragen': {'type': 'array', 'items': {'type': 'string'}, 'description': 'je Eintrag eine Frage; leer, wenn alles klar ist'},
     'vorschlaege': {'type': 'array', 'items': {'type': 'string'}, 'maxItems': 3,
                     'description': 'nur bei Widerspruch: 2 bis 3 Lösungsvorschläge, jeder als eigener Eintrag'},
@@ -60,6 +62,8 @@ Vorgehen: Finde zuerst heraus, welche Einträge, Abenteuer und Dateien die Einga
 Zur Einordnung: Du schreibst nichts selbst, sondern beschreibst die Änderungen; die App zeigt sie der Spielleitung zur Bestätigung.
 - Namen schreibst du wie in den Dateien, in natürlichem Deutsch (gebeugt oder als Kurzform, wo es passt). Steht ein Name in der Eingabe falsch, trage ihn unter „korrekturen“ ein.
 - Links setzt die App: Trage je Änderung unter „verweise“ jede Stelle deines Textes ein, die einen Eintrag meint, mit dem Pfad seiner Datei. Als Stelle nur den Namen oder Begriff, wie er im Text steht, keinen ganzen Satz. Schreibe selbst keine Links, außer sie stehen so in der Vorlage.
+- Ändert sich etwas, das schon in einer Datei steht (ein Wert, eine Zeile, ein Stat-Block), dann ersetze es (art „ersetzen“) und hänge es nicht noch einmal an. Unter „alt“ steht die bisherige Stelle wörtlich, wie du sie gelesen hast, so kurz wie möglich, aber so, dass es sie in der Datei nur einmal gibt; unter „text“ der neue Wortlaut dieser Stelle. Mehrere Stellen in einer Datei sind mehrere Änderungen.
+- Hängen andere Werte vom geänderten Wert ab (z. B. Rüstungsklasse, Angriffs- und Schadensboni, Rettungswürfe, Fertigkeiten, passive Wahrnehmung nach einem Attributwert), prüfe alle davon in der Datei. Jede nötige Anpassung ist eine eigene Änderung mit kurzer Begründung unter „begruendung“. Die Begründung sieht nur die Spielleitung in der Vorschau, in den Text gehört nur der neue Wert.
 - Datum und Stand einer Zeile in ideen-eingang.md setzt die App; schreibe dort nur die Spalten Idee und Prüfung, getrennt durch „ | “.'''
 
 
@@ -427,8 +431,8 @@ def nacharbeiten(ergebnis, almanach, idx=None):
         d = (a.get('datei') or '').strip('/')
         a['datei'] = d
         vorhanden = os.path.isfile(os.path.join(almanach, d))
-        if a.get('art') == 'ergaenzen' and not vorhanden:
-            log.append(f'Warnung: {d} soll ergänzt werden, existiert aber nicht')
+        if a.get('art') in ('ergaenzen', 'ersetzen') and not vorhanden:
+            log.append(f'Warnung: {d} soll geändert werden, existiert aber nicht')
         if a.get('art') == 'neu' and vorhanden:
             log.append(f'Warnung: {d} soll neu angelegt werden, existiert aber schon')
         t = a.get('text') or ''

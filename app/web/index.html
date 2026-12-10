@@ -52,6 +52,8 @@ textarea { min-height: 96px; resize: vertical }
 .art { font-size: 12px; padding: 1px 6px; border-radius: 4px; background: var(--code); margin-right: 6px }
 pre { background: var(--code); padding: 8px; border-radius: 6px; white-space: pre-wrap; word-break: break-word; font-size: 13px; max-height: 260px; overflow: auto; margin: 6px 0 0 }
 .hinweis { color: var(--warn); font-size: 13px }
+.begruendung { font-size: 13px; font-style: italic; margin: 4px 0 }
+pre.alt { text-decoration: line-through; opacity: .6 }
 .gesperrt { opacity: .6 }
 .widerspruch { color: var(--accent); font-weight: 600 }
 ul { margin: 4px 0; padding-left: 20px }
@@ -89,7 +91,7 @@ details summary { cursor: pointer; color: var(--muted); font-size: 13px }
     </div>
     <div class="karte" id="eingabe-karte">
       <h2>Neue Eingabe</h2>
-      <textarea id="eingabe" placeholder="Idee, Ergänzung, Spielabend … (Diktat: Windows Win+H, Mac zweimal Fn)"></textarea>
+      <textarea id="eingabe" placeholder="Idee, Ergänzung, Spielabend … (Diktat: Mac Mikrofontaste, meist F5 · Windows Win+H)"></textarea>
       <div class="zeile"><button class="primaer" id="senden">Einordnen</button><span class="muted">Strg+Enter</span></div>
     </div>
     <div id="vorschlag"></div>
@@ -145,9 +147,13 @@ function zeigeVorschlag(v) {
   if ((e.korrekturen || []).length) h += liste('Schreibweise korrigiert', e.korrekturen.map(k => `${k.falsch} → ${k.eintrag}`));
   if (plan.length) h += `<h3>Änderungen</h3>`;
   for (const p of plan) {
-    h += `<div class="aenderung ${p.ok ? '' : 'gesperrt'}"><span class="art">${p.art === 'neu' ? 'neue Datei' : 'ergänzen'}</span><code>${esc(p.datei)}</code>`
-      + (p.abschnitt && p.art !== 'neu' ? ` <span class="muted">unter „${esc(p.abschnitt)}“</span>` : '')
-      + p.hinweise.map(x => `<div class="hinweis">${esc(x)}</div>`).join('') + `<pre>${esc(p.text)}</pre></div>`;
+    const art = {neu: 'neue Datei', ergaenzen: 'ergänzen', ersetzen: 'ersetzen'}[p.art] || p.art;
+    h += `<div class="aenderung ${p.ok ? '' : 'gesperrt'}"><span class="art">${esc(art)}</span><code>${esc(p.datei)}</code>`
+      + (p.abschnitt && p.art === 'ergaenzen' ? ` <span class="muted">unter „${esc(p.abschnitt)}“</span>` : '')
+      + (p.begruendung ? `<div class="begruendung">Begründung: ${esc(p.begruendung)}</div>` : '')
+      + p.hinweise.map(x => `<div class="hinweis">${esc(x)}</div>`).join('')
+      + (p.art === 'ersetzen' ? `<div class="muted">bisher</div><pre class="alt">${esc(p.alt)}</pre><div class="muted">neu</div>` : '')
+      + `<pre>${esc(p.text)}</pre></div>`;
   }
   if (!plan.length && !v.fehler) h += `<p class="muted">Keine Änderungen am Almanach.</p>`;
   if ((v.schritte || []).length) h += `<details><summary>Was das Modell gelesen hat (${v.schritte.length} Schritte)</summary><pre>${esc(v.schritte.join('\n'))}</pre></details>`;
