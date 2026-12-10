@@ -100,7 +100,7 @@ details summary { cursor: pointer; color: var(--muted); font-size: 13px }
 <script>
 const $ = s => document.querySelector(s);
 const esc = t => String(t ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-let S = {}, site = 'sl', vorschlagId = null, siteStand = '';
+let S = {}, site = 'sl', vorschlagId = null, siteStand = '', geladen = '';
 try { site = localStorage.getItem('gma-site') || 'sl' } catch (e) {}
 
 async function post(url, daten) {
@@ -123,8 +123,8 @@ function zeigeSite(neu) {
     return;
   }
   $('#leer').style.display = 'none'; $('#rahmen').hidden = false;
-  const url = `/site/${site}/`;
-  if (neu || !$('#rahmen').src.endsWith(url)) $('#rahmen').src = url + '?t=' + Date.now();
+  // Nur neu laden, wenn die Seite gewechselt wurde oder neu gebaut ist; sonst bliebe man beim Lesen nie stehen
+  if (neu || geladen !== site) { $('#rahmen').src = `/site/${site}/?t=${Date.now()}`; geladen = site }
 }
 
 function liste(titel, xs) { return xs && xs.length ? `<h3>${titel}</h3><ul>${xs.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '' }
