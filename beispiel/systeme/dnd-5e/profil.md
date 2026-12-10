@@ -27,11 +27,19 @@ Dungeons & Dragons, 5. Edition. Das Profil enthält Feldnamen, Begriffe und eine
 
 Nur zum Prüfen und Nachrechnen von Spielwerten. Alles Weitere (Monster, Zauber, Ausrüstung, Regelbegriffe) steht in [srd/](srd/README.md).
 
-**Attributsmodifikator** (S. 6): 1 → −5 · 2–3 → −4 · 4–5 → −3 · 6–7 → −2 · 8–9 → −1 · 10–11 → +0 · 12–13 → +1 · 14–15 → +2 · 16–17 → +3 · 18–19 → +4 · 20–21 → +5 · 22–23 → +6 · 24–25 → +7 · 26–27 → +8 · 28–29 → +9 · 30 → +10
+**Attributsmodifikator** (S. 6): Wert → Modifikator
+
+| Wert | 1 | 2–3 | 4–5 | 6–7 | 8–9 | 10–11 | 12–13 | 14–15 | 16–17 | 18–19 | 20–21 | 22–23 | 24–25 | 26–27 | 28–29 | 30 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Mod. | −5 | −4 | −3 | −2 | −1 | +0 | +1 | +2 | +3 | +4 | +5 | +6 | +7 | +8 | +9 | +10 |
+
+Beispiele: 8 → −1, 10 → +0, 11 → +0, 12 → +1, 15 → +2, 18 → +4.
 
 **Übungsbonus (ÜB) nach Stufe oder HG** (S. 9): bis 4 → +2 · 5–8 → +3 · 9–12 → +4 · 13–16 → +5 · 17–20 → +6 · 21–24 → +7 · 25–28 → +8 · 29–30 → +9. Er gilt bei Fertigkeiten, Rettungswürfen und Waffen, in denen die Kreatur geübt ist, und höchstens einmal je Wurf.
 
 **Fertigkeit, Rettungswurf:** Attributsmodifikator, plus ÜB bei Übung (S. 9, 297).
+
+**Fertigkeiten und ihr Attribut** (S. 10): STÄ: Athletik · GES: Akrobatik, Fingerfertigkeit, Heimlichkeit · INT: Arkane Kunde, Geschichte, Nachforschungen, Naturkunde, Religion · WEI: Heilkunde, Mit Tieren umgehen, Motiv erkennen, Überlebenskunst, Wahrnehmung · CHA: Auftreten, Einschüchtern, Täuschen, Überzeugen. Ändert sich ein Attribut, ändern sich nur die Fertigkeiten dieses Attributs. (In den Stat-Blöcken des Almanachs heißen die Attribute kurz ST, GE, KO, IN, WE, CH.)
 
 **Rüstungsklasse (RK)** (S. 8, 104): Basis-RK = 10 + GES-Modifikator. Rüstung ersetzt die Basis:
 - Leicht: Gepolsterte Rüstung, Lederrüstung 11 + GES · Beschlagene Lederrüstung 12 + GES
