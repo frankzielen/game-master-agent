@@ -20,8 +20,8 @@ MAX_TREFFER = 25      # Zeilen je Suche
 # Reihenfolge zählt: die Grammatik erzeugt die Felder in dieser Reihenfolge. Werkzeug und Argument stehen vorn,
 # damit eine zu lange Überlegung den Schritt nicht unbrauchbar macht.
 SCHRITT_SCHEMA = {'type': 'object', 'properties': {
-    'werkzeug': {'type': 'string', 'enum': ['ordner', 'suchen', 'lesen', 'fertig']},
-    'argument': {'type': 'string', 'description': 'ordner/lesen: Pfad relativ zum Almanach; suchen: Suchbegriff; fertig: leer'},
+    'werkzeug': {'type': 'string', 'enum': ['ordner', 'suchen', 'regeln', 'lesen', 'fertig']},
+    'argument': {'type': 'string', 'description': 'ordner/lesen: Pfad relativ zum Almanach; suchen/regeln: Suchbegriff; fertig: leer'},
     'ueberlegung': {'type': 'string', 'description': 'ein kurzer Satz: warum dieser Schritt'}},
     'required': ['werkzeug', 'argument', 'ueberlegung']}
 
@@ -56,7 +56,8 @@ ERGEBNIS_SCHEMA = {'type': 'object', 'properties': {
 ANLEITUNG = '''Du arbeitest wie ein Agent: Du siehst den Almanach nicht, sondern erkundest ihn mit Werkzeugen, bis du genug weißt.
 Werkzeuge (je Schritt genau eins):
 - ordner: zeigt Unterordner und Dateien eines Ordners (Argument: Pfad, leer für die oberste Ebene)
-- suchen: Volltextsuche in allen Markdown-Dateien, zeigt Datei und Zeile (Argument: Suchbegriff, ein Wort oder Wortteil wirkt am besten; Groß-/Kleinschreibung egal)
+- suchen: Volltextsuche in allen Markdown-Dateien des Almanachs (ohne Regelwerk), zeigt Datei und Zeile (Argument: Suchbegriff, ein Wort oder Wortteil wirkt am besten; Groß-/Kleinschreibung egal)
+- regeln: dieselbe Suche, aber nur im Regelwerk (systeme/<system>/srd/, z. B. Monster, Zauber, Ausrüstung, Regelbegriffe), wenn du eine Regel oder einen Spielwert nachschlagen musst
 - lesen: zeigt eine Datei (Argument: Pfad relativ zum Almanach)
 - fertig: du weißt genug und schreibst deine Einordnung
 Vorgehen: Finde zuerst heraus, welche Einträge, Abenteuer und Dateien die Eingabe betrifft. Suche dabei auch nach Teilen von Namen, denn die Eingabe kann falsch erkannte Namen enthalten. Lies die betroffenen Dateien und die passende Vorlage aus _vorlagen/, bevor du etwas anlegst oder änderst. Erfinde nichts.
@@ -107,13 +108,19 @@ class Almanach:
                 z.append(n)
         return f'Inhalt von {rel or "/"}:\n' + '\n'.join(z)
 
-    def suchen(self, begriff):
+    def regeln(self, begriff):
+        return self.suchen(begriff, regelwerk=True)
+
+    def suchen(self, begriff, regelwerk=False):
         b = (begriff or '').strip().lower()
         if len(b) < 2:
             return 'Suchbegriff zu kurz'
         treffer, dateien = [], set()
         for dp, dn, fn in os.walk(self.root):
-            dn[:] = sorted(d for d in dn if not d.startswith('.') and d not in ('_site', 'werkzeuge'))
+            dn[:] = sorted(d for d in dn if not d.startswith('.') and d not in ('_site', 'werkzeuge')
+                           and (regelwerk or d != 'srd'))
+            if regelwerk and '/srd' not in '/' + os.path.relpath(dp, self.root).replace(os.sep, '/'):
+                continue
             for f in sorted(fn):
                 if not f.endswith('.md') or f in ('AGENTS.md', 'CLAUDE.md'):
                     continue
@@ -146,7 +153,7 @@ class Almanach:
 
     def ausfuehren(self, werkzeug, argument):
         try:
-            return {'ordner': self.ordner, 'suchen': self.suchen, 'lesen': self.lesen}[werkzeug](argument)
+            return {'ordner': self.ordner, 'suchen': self.suchen, 'regeln': self.regeln, 'lesen': self.lesen}[werkzeug](argument)
         except Exception as e:
             return f'Fehler: {e}'
 
@@ -353,7 +360,7 @@ def einordnen(llm, almanach, system, eingabe, n_ctx, max_schritte=14, temperatur
                                 'zuerst werkzeug und argument, die Überlegung in einem Satz.'})
             continue
         ungueltig = 0
-        if w == 'fertig' or w not in ('ordner', 'suchen', 'lesen'):
+        if w == 'fertig' or w not in ('ordner', 'suchen', 'regeln', 'lesen'):
             break
         schluessel = (w, arg.strip('/').lower())
         if hilfen and schluessel in gesehen:

@@ -7,7 +7,7 @@ Die App baut die Karte nach jeder Änderung neu; sie liegt nicht im Almanach.
 """
 import os, re, posixpath
 
-AUSLASSEN = {'_site', 'werkzeuge', 'bilder', 'audio', 'karten'}
+AUSLASSEN = {'_site', 'werkzeuge', 'bilder', 'audio', 'karten', 'srd'}   # srd: Regelwerk, per Werkzeug „regeln“
 OHNE = {'AGENTS.md', 'CLAUDE.md'}
 MAX_KURZ = 160
 

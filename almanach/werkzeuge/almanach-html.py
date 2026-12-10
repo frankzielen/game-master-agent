@@ -15,6 +15,7 @@ for t in TOP:
     if not os.path.exists(p): continue
     walk = [(ROOT, [], [t])] if os.path.isfile(p) else os.walk(p)
     for dp, dn, fn in walk:
+        if isinstance(dn, list): dn[:] = [d for d in dn if d != 'srd']   # Regelwerk zum Nachschlagen, nicht auf der Website
         for f in fn:
             full = os.path.join(dp, f); rel = os.path.relpath(full, ROOT).replace(os.sep, '/')
             if f.endswith('.md'):

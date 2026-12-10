@@ -11,4 +11,4 @@ Jedes Profil hat drei Dateien:
 - `statblock.md`: Vorlage für die Spielwerte eines NSC oder Monsters.
 - `statblock-sc.md`: Vorlage für die Spielwerte eines Spielercharakters (Charakterbogen in Kurzform).
 
-**Eigenes Profil:** Ordner `systeme/<name>/` mit denselben drei Dateien anlegen. Der Agent hilft dabei: Man zeigt ihm einen Beispiel-Statblock und nennt die wichtigsten Begriffe. Ein Profil enthält nur Feldnamen und Begriffe, keine Regeltexte aus Büchern.
+**Eigenes Profil:** Ordner `systeme/<name>/` mit denselben drei Dateien anlegen. Der Agent hilft dabei: Man zeigt ihm einen Beispiel-Statblock und nennt die wichtigsten Begriffe. Ein Profil enthält Feldnamen und Begriffe, keine Regeltexte aus Büchern. Ausnahme sind frei lizenzierte Regelwerke: Für D&D 5e liegen eine Kurzfassung der Rechenregeln in `profil.md` und das deutsche SRD 5.2.1 (CC BY 4.0) zum Nachschlagen in [dnd-5e/srd/](dnd-5e/srd/README.md). Die Almanach-Website zeigt `srd/` nicht.

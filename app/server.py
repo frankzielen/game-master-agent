@@ -81,8 +81,16 @@ class App:
 
     def beispiel_anlegen(self):
         ziel = os.path.join(GMA_HOME, 'beispiel-almanach')
+        quelle = os.path.join(REPO, 'beispiel')
         if not os.path.isdir(ziel):
-            shutil.copytree(os.path.join(REPO, 'beispiel'), ziel, ignore=shutil.ignore_patterns('_site'))
+            shutil.copytree(quelle, ziel, ignore=shutil.ignore_patterns('_site'))
+        else:
+            # Das System des Beispiels (Regeln, Vorlagen, Werkzeuge, Regelsystem) folgt dem Repo, die Inhalte bleiben.
+            for d in ('systeme', '_vorlagen', 'werkzeuge'):
+                if os.path.isdir(os.path.join(ziel, d)):
+                    shutil.rmtree(os.path.join(ziel, d))
+                shutil.copytree(os.path.join(quelle, d), os.path.join(ziel, d))
+            shutil.copy2(os.path.join(quelle, 'AGENTS.md'), os.path.join(ziel, 'AGENTS.md'))
         self.almanach_setzen(ziel)
 
     def _starten(self):
@@ -333,7 +341,9 @@ def main():
         server.shutdown()
     server.RequestHandlerClass = handler(app, beenden)
     almanach = a.almanach or app.einst.get('almanach')
-    if almanach and os.path.isfile(os.path.join(os.path.expanduser(almanach), 'AGENTS.md')):
+    if almanach and os.path.realpath(os.path.expanduser(almanach)) == os.path.realpath(os.path.join(GMA_HOME, 'beispiel-almanach')):
+        app.beispiel_anlegen()
+    elif almanach and os.path.isfile(os.path.join(os.path.expanduser(almanach), 'AGENTS.md')):
         app.almanach_setzen(almanach)
     url = f'http://127.0.0.1:{a.port}/'
     print(f'GMA läuft: {url}  (Beenden: Knopf in der App oder Strg+C)', flush=True)

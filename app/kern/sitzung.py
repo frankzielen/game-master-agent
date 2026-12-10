@@ -11,13 +11,20 @@ APP_HINWEIS = ('\n\nIn dieser App schreibst du keine Dateien und führst keine S
 
 
 def regeln(almanach):
-    """Systemtext: Arbeitsanweisung (AGENTS.md) und README des Almanachs, unverändert."""
+    """Systemtext: Arbeitsanweisung (AGENTS.md), README und Systemprofil des Almanachs, unverändert."""
     def lies(n):
         p = os.path.join(almanach, n)
         return open(p, encoding='utf-8').read() if os.path.isfile(p) else ''
+    try:
+        system = json.load(open(os.path.join(almanach, 'einstellungen.json'), encoding='utf-8')).get('system') or ''
+    except (OSError, ValueError):
+        system = ''
+    profil = lies(f'systeme/{system}/profil.md') if system and '/' not in system and '..' not in system else ''
     return ('Du bist der Assistent der Spielleitung für einen Rollenspiel-Almanach. Halte dich genau an diese '
             'Arbeitsanweisung (AGENTS.md):\n\n' + lies('AGENTS.md') + '\n\n===== README.md des Almanachs =====\n'
-            + lies('README.md') + APP_HINWEIS)
+            + lies('README.md')
+            + (f'\n\n===== Systemprofil (systeme/{system}/profil.md) =====\n' + profil if profil else '')
+            + APP_HINWEIS)
 
 
 def wiederholung(eingabe, vorschlag, kommentar):
