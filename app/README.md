@@ -27,7 +27,8 @@ Prozessor und Grafik) oder Windows-/Linux-Rechner mit NVIDIA-Grafikkarte; ohne e
   Die App setzt Links und korrigiert Schreibweisen nur dort, wo das Modell sie markiert hat.
 - **Drei Arten von Änderungen:** neue Datei, ergänzen (Text am Ende eines Abschnitts) und ersetzen. Beim Ersetzen nennt
   das Modell die bisherige Stelle wörtlich und den neuen Wortlaut; die App tauscht sie nur, wenn es sie genau einmal gibt,
-  und zeigt in der Vorschau „bisher“ und „neu“. Mehrere Änderungen an einer Datei bauen aufeinander auf.
+  und zeigt in der Vorschau „bisher“ und „neu“. Ist wirklich jedes Vorkommen gemeint (z. B. ein geänderter Name), setzt das
+  Modell „alle“; die Vorschau nennt dann die Anzahl. Mehrere Änderungen an einer Datei bauen aufeinander auf.
 - **Folgewerte:** Ändert sich ein Wert, von dem andere abhängen (z. B. RK nach Geschicklichkeit), schlägt das Modell jede
   Anpassung als eigene Änderung mit Begründung vor. Die Begründung steht nur in der Vorschau, nie in der Datei.
 - **Übernehmen:** Erst dann schreibt die App. Vorher sichert sie jede betroffene Datei; **Rückgängig** stellt den Stand

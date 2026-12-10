@@ -6,6 +6,7 @@ Rein mechanisch:
   verglichen). Gibt es den Abschnitt nicht, kommt der Text ans Dateiende, und die Vorschau sagt das.
 - „ersetzen“ tauscht die wörtlich genannte alte Stelle gegen den neuen Text, nur wenn es sie genau einmal gibt
   (Leerraum-Unterschiede wie Zeilenumbrüche oder Tabellen-Abstände zählen nicht). Sonst ändert die App nichts.
+  Hat das Modell „alle“ gesetzt, ersetzt sie jedes Vorkommen und nennt die Anzahl in der Vorschau.
 - Mehrere Änderungen an derselben Datei wirken nacheinander auf denselben Stand.
 - Gesperrt sind Pfade außerhalb des Almanachs und das System des Almanachs (Regeln, Vorlagen, Werkzeuge, Einstellungen).
 - Vor dem Schreiben sichert die App jede betroffene Datei; „Rückgängig“ stellt den Stand davor wieder her.
@@ -73,26 +74,25 @@ def _einfuegen(alt, abschnitt, text):
     return (inhalt if inhalt.endswith('\n') else inhalt + '\n'), None
 
 
-def _ersetzen(alt_inhalt, stelle, text):
-    """Ersetzt die Stelle, wenn es sie genau einmal gibt. Gibt (neuer Inhalt oder None, Hinweis) zurück."""
+def _ersetzen(alt_inhalt, stelle, text, alle=False):
+    """Ersetzt die Stelle, wenn es sie genau einmal gibt (oder jede, wenn alle). Gibt (neuer Inhalt oder None, Hinweis) zurück."""
     stelle = (stelle or '').strip('\n')
+    neu = (text or '').strip('\n')
     if not stelle.strip():
         return None, 'Ersetzen ohne alte Stelle, nichts geändert'
-    n = alt_inhalt.count(stelle)
-    if n == 1:
-        return alt_inhalt.replace(stelle, text.strip('\n')), None
-    if n == 0:
+    treffer = [(m.start(), m.end()) for m in re.finditer(re.escape(stelle), alt_inhalt)]
+    if not treffer:
         # gleiche Wörter, beliebiger Leerraum dazwischen (rein mechanisch)
-        teile = stelle.split()
-        muster = r'\s+'.join(re.escape(t) for t in teile)
-        treffer = list(re.finditer(muster, alt_inhalt))
-        n = len(treffer)
-        if n == 1:
-            m = treffer[0]
-            return alt_inhalt[:m.start()] + text.strip('\n') + alt_inhalt[m.end():], None
+        muster = r'\s+'.join(re.escape(t) for t in stelle.split())
+        treffer = [(m.start(), m.end()) for m in re.finditer(muster, alt_inhalt)]
+    n = len(treffer)
     if n == 0:
         return None, 'Alte Stelle steht so nicht in der Datei, nichts geändert'
-    return None, f'Alte Stelle kommt {n}-mal vor, nicht eindeutig, nichts geändert'
+    if n > 1 and not alle:
+        return None, f'Alte Stelle kommt {n}-mal vor, nicht eindeutig, nichts geändert'
+    for a, b in reversed(treffer):
+        alt_inhalt = alt_inhalt[:a] + neu + alt_inhalt[b:]
+    return alt_inhalt, (f'Ersetzt an {n} Stellen' if n > 1 else None)
 
 
 def planen(ergebnis, almanach):
@@ -102,7 +102,7 @@ def planen(ergebnis, almanach):
     stand = {}   # rel -> (Inhalt oder None, Hash auf der Platte)
     for a in ergebnis.get('aenderungen') or []:
         rel = (a.get('datei') or '').strip().strip('/').replace('\\', '/')
-        e = dict(datei=rel, art=a.get('art'), abschnitt=a.get('abschnitt') or '', alt=a.get('alt') or '',
+        e = dict(datei=rel, art=a.get('art'), abschnitt=a.get('abschnitt') or '', alt=a.get('alt') or '', alle=bool(a.get('alle')),
                  text=a.get('text') or '', begruendung=a.get('begruendung') or '', hinweise=[], ok=False)
         plan.append(e)
         grund = _sperre(rel)
@@ -130,9 +130,10 @@ def planen(ergebnis, almanach):
             if alt is None:
                 e['hinweise'].append('Datei gibt es nicht, nichts zu ersetzen')
                 continue
-            inhalt, h = _ersetzen(alt, e['alt'], e['text'])
-            if inhalt is None:
+            inhalt, h = _ersetzen(alt, e['alt'], e['text'], e['alle'])
+            if h:
                 e['hinweise'].append(h)
+            if inhalt is None:
                 continue
         else:
             e['hinweise'].append(f'Unbekannte Art „{a.get("art")}“')

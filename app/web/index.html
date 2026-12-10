@@ -152,7 +152,7 @@ function zeigeVorschlag(v) {
       + (p.abschnitt && p.art === 'ergaenzen' ? ` <span class="muted">unter „${esc(p.abschnitt)}“</span>` : '')
       + (p.begruendung ? `<div class="begruendung">Begründung: ${esc(p.begruendung)}</div>` : '')
       + p.hinweise.map(x => `<div class="hinweis">${esc(x)}</div>`).join('')
-      + (p.art === 'ersetzen' ? `<div class="muted">bisher</div><pre class="alt">${esc(p.alt)}</pre><div class="muted">neu</div>` : '')
+      + (p.art === 'ersetzen' ? `<div class="muted">bisher${p.alle ? " (jedes Vorkommen)" : ""}</div><pre class="alt">${esc(p.alt)}</pre><div class="muted">neu</div>` : '')
       + `<pre>${esc(p.text)}</pre></div>`;
   }
   if (!plan.length && !v.fehler) h += `<p class="muted">Keine Änderungen am Almanach.</p>`;
