@@ -43,6 +43,10 @@ class App:
         self.phase, self.meldung, self.fehler = 'start', '', None
         self.log = []                 # Meldungen beim Laden und Einordnen (für die Oberfläche)
         self.vorschlag = None         # aktueller Vorschlag (Vorschau)
+        self.halt = None              # offener Haltepunkt: dict(art, info, optionen)
+        self.halt_antwort = None
+        self.halt_event = threading.Event()
+        self.fortschritt = None       # laufende Anzeige beim Einordnen
         self.sitzung = None
         self.almanach = None
         self.lock = threading.Lock()
@@ -140,8 +144,29 @@ class App:
             schritte.append(z)
             self._melden(z)
             self.meldung = 'Ordne ein … ' + z[:120]
+        def fortschritt(f):
+            f['sekunden'] = round(time.time() - t0)
+            self.fortschritt = f
+
+        def halt(art, info):
+            optionen = {'schritte': ['weiter', 'einordnen', 'abbrechen'], 'kontext': ['einordnen', 'abbrechen'],
+                        'schreiben': ['weiter', 'abbrechen'], 'kontext_schreiben': ['abbrechen']}[art]
+            self.halt_event.clear()
+            self.halt_antwort = None
+            self.halt = dict(art=art, info=info, optionen=optionen, sekunden=round(time.time() - t0))
+            self.phase = 'halt'
+            self._melden(f'Haltepunkt: {art}')
+            while not self.halt_event.wait(1):
+                if self.phase == 'beenden':
+                    break
+            e = self.halt_antwort if self.halt_antwort in optionen else 'abbrechen'
+            self.halt, self.phase = None, 'arbeitet'
+            self._melden(f'Entscheidung: {e}')
+            return e
+
+        self.fortschritt = None
         try:
-            r = self.sitzung.einordnen(text, schritt)
+            r = self.sitzung.einordnen(text, schritt, halt=halt, fortschritt=fortschritt)
             v = dict(id=str(int(time.time() * 1000)), eingabe=original, kommentar=kommentar,
                      dauer=round(time.time() - t0), schritte=[f'{s["werkzeug"]}({s["argument"]})' for s in r.get('schritte', [])])
             if r.get('ergebnis'):
@@ -156,7 +181,13 @@ class App:
         except Exception as ex:
             self.vorschlag = dict(id=str(int(time.time() * 1000)), eingabe=original, fehler=f'{type(ex).__name__}: {ex}')
             self._melden(traceback.format_exc())
-        self.phase, self.meldung = 'bereit', ''
+        self.phase, self.meldung, self.fortschritt = 'bereit', '', None
+
+    def entscheiden(self, e):
+        if not self.halt:
+            raise RuntimeError('Es wartet gerade keine Entscheidung.')
+        self.halt_antwort = e
+        self.halt_event.set()
 
     def uebernehmen(self, vid):
         v = self.vorschlag
@@ -240,7 +271,7 @@ class App:
             log = self.log[-40:]
         return dict(phase=self.phase, meldung=self.meldung, fehler=self.fehler, almanach=self.almanach,
                     modell=getattr(self, 'modell_name', None), ram=self.ram, ram_knapp=bool(self.ram and self.ram < MIN_RAM),
-                    vorschlag=self.vorschlag, verlauf=v['eintraege'][:30], seit_bau=v.get('seit_bau', 0),
+                    vorschlag=self.vorschlag, halt=self.halt, fortschritt=self.fortschritt, verlauf=v['eintraege'][:30], seit_bau=v.get('seit_bau', 0),
                     site_sl=site('sl'), site_spieler=site('spieler'), log=log)
 
 
@@ -311,6 +342,9 @@ def handler(app, beenden):
                     antwort = {}
                 elif pfad == '/api/neu_einlesen':
                     app.neu_einlesen()
+                    antwort = {}
+                elif pfad == '/api/entscheiden':
+                    app.entscheiden(d.get('entscheidung'))
                     antwort = {}
                 elif pfad == '/api/beenden':
                     threading.Thread(target=beenden, daemon=True).start()

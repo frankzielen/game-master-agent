@@ -236,7 +236,7 @@ class Fortsetzer:
     def _tok(self, text):
         return self.llm.tokenize(text.encode('utf-8'), add_bos=False, special=True)
 
-    def chat(self, messages, max_tokens, temperature, top_p=0.95, top_k=20, presence_penalty=0.0, schema=None):
+    def chat(self, messages, max_tokens, temperature, top_p=0.95, top_k=20, presence_penalty=0.0, schema=None, tick=None):
         """Hängt an den Zustand im Modell nur an, was nach der letzten Antwort neu dazukam.
         Der Zustand bleibt so, wie das Modell ihn gesehen hat; die Vorlage liefert nur das Stück hinter der
         letzten Antwort (Ende der Antwort, neue Nachricht, Beginn der nächsten Antwort)."""
@@ -264,11 +264,50 @@ class Fortsetzer:
             kw['stopping_criteria'] = f.stopping_criteria
         if schema:
             kw['grammar'] = LlamaGrammar.from_json_schema(json.dumps(schema), verbose=False)
-        r = llm.create_completion(**kw)
-        text = r['choices'][0]['text']
+        text, n, grund = self._erzeugen(kw, tick)
         self.anfang = prompt[:min(len(prompt), 4000)]
         self.letzte = text.strip() or None
-        return {'choices': [{'message': {'content': text}}], 'usage': r.get('usage', {})}
+        self.prompt_tokens, self.text, self.kw = tokens, text, kw
+        return {'choices': [{'message': {'content': text}, 'finish_reason': grund}], 'usage': {'completion_tokens': n}}
+
+    def _erzeugen(self, kw, tick):
+        """Erzeugen, mit tick(n) laufend die Zahl der erzeugten Tokens melden. Gibt (text, n, finish_reason) zurück."""
+        if tick is None:
+            r = self.llm.create_completion(**kw)
+            c = r['choices'][0]
+            return c['text'], r.get('usage', {}).get('completion_tokens', 0), c.get('finish_reason')
+        teile, n, grund = [], 0, None
+        for ch in self.llm.create_completion(stream=True, **kw):
+            c = ch['choices'][0]
+            teile.append(c.get('text') or '')
+            n += 1
+            grund = c.get('finish_reason') or grund
+            if n % 25 == 0:
+                tick(n)
+        tick(n)
+        return ''.join(teile), n, grund
+
+    def weiter(self, max_tokens, tick=None):
+        """Die letzte, wegen der Längengrenze abgebrochene Antwort genau dort fortsetzen (ohne Grammatik).
+        Der Zustand im Modell bleibt; angehängt wird nur, was von der Antwort noch nicht eingelesen ist."""
+        llm = self.llm
+        stand = list(llm._input_ids[:llm.n_tokens]) if llm.n_tokens else []
+        p = self.prompt_tokens
+        text_b = self.text.encode('utf-8')
+        tokens = None
+        if stand[:len(p)] == list(p):
+            fertig_b = llm.detokenize(stand[len(p):])
+            if text_b.startswith(fertig_b):
+                tokens = stand + (llm.tokenize(text_b[len(fertig_b):], add_bos=False, special=True)
+                                  if len(text_b) > len(fertig_b) else [])
+        if tokens is None:
+            tokens = list(p) + llm.tokenize(text_b, add_bos=False, special=True)
+        kw = dict(self.kw, prompt=tokens, max_tokens=max_tokens, seed=_zufall(self.kw.get('temperature')))
+        kw.pop('grammar', None)
+        neu, n, grund = self._erzeugen(kw, tick)
+        self.text += neu
+        self.letzte = self.text.strip() or None
+        return {'choices': [{'message': {'content': neu}, 'finish_reason': grund}], 'usage': {'completion_tokens': n}}
 
 
 def _chat(llm, messages, schema=None, **kw):
@@ -282,24 +321,51 @@ def _chat(llm, messages, schema=None, **kw):
             llm._gma_ohne_fortsetzer = True
     if fs is not None:
         return fs.chat(messages, schema=schema, **kw)
+    kw.pop('tick', None)
     if schema:
         kw['response_format'] = {'type': 'json_object', 'schema': schema}
     return llm.create_chat_completion(messages=messages, seed=_zufall(kw.get('temperature')), **kw)
 
 
-def _fragen(llm, nachrichten, schema, max_tokens, temperatur, denken, protokoll=None):
+class Abgebrochen(Exception):
+    """Die Spielleitung hat an einem Haltepunkt „Abbrechen“ gewählt."""
+
+
+WEITER_SCHRITTE = 10     # je „Weiterlesen“
+WEITER_TOKENS = 6000     # je „Weiterschreiben“
+
+
+def _weiterschreiben(llm, r, roh, erzeugt, halt, tick, n_ctx):
+    """Solange die Antwort an der Längengrenze endet: an einem Haltepunkt fragen und auf Wunsch fortsetzen."""
+    fs = getattr(llm, '_gma_fortsetzer', None)
+    while halt and fs is not None and r['choices'][0].get('finish_reason') == 'length':
+        platz = n_ctx - llm.n_tokens - 50 if n_ctx else WEITER_TOKENS
+        if platz < 300:
+            halt('kontext_schreiben', dict(erzeugt=erzeugt, anfang=roh[-1500:]))
+            raise Abgebrochen('Kontext voll beim Schreiben')
+        if halt('schreiben', dict(erzeugt=erzeugt, anfang=roh[-1500:])) != 'weiter':
+            raise Abgebrochen('beim Schreiben abgebrochen')
+        r = fs.weiter(min(WEITER_TOKENS, platz), tick=tick)
+        roh += r['choices'][0]['message'].get('content') or ''
+        erzeugt += r.get('usage', {}).get('completion_tokens', 0)
+    return roh, erzeugt
+
+
+def _fragen(llm, nachrichten, schema, max_tokens, temperatur, denken, protokoll=None, halt=None, tick=None, n_ctx=None):
     """Eine Antwort des Modells holen. Ohne Denken: Format per Grammatik erzwungen.
     Mit Denken: das Modell denkt frei (Qwen <think>), danach wird das JSON herausgelesen; misslingt das,
-    folgt ein zweiter Versuch mit erzwungenem Format. Gibt (dict|None, roh, erzeugte Tokens, gedacht) zurück."""
+    folgt ein zweiter Versuch mit erzwungenem Format. Gibt (dict|None, roh, erzeugte Tokens, gedacht) zurück.
+    halt: Haltepunkt, wenn die Antwort an der Längengrenze endet (weiterschreiben oder abbrechen)."""
     erzeugt, gedacht = 0, ''
     if denken:
         msg = nachrichten[:-1] + [{'role': nachrichten[-1]['role'],
                                    'content': nachrichten[-1]['content'] + '\n\n' + DENKEN_HINWEIS
                                    + json.dumps(schema, ensure_ascii=False)}]
         r = _chat(llm, msg, temperature=temperatur, top_p=0.95, top_k=20,
-                  presence_penalty=1.0, max_tokens=max_tokens + DENK_BUDGET)
+                  presence_penalty=1.0, max_tokens=max_tokens + DENK_BUDGET, tick=tick)
         erzeugt += r.get('usage', {}).get('completion_tokens', 0)
         roh = r['choices'][0]['message'].get('content') or ''
+        roh, erzeugt = _weiterschreiben(llm, r, roh, erzeugt, halt, tick, n_ctx)
         gedacht = roh.split('</think>', 1)[0].replace('<think>', '').strip() if '</think>' in roh else ''
         d = _json(roh)
         if _gueltig(d, schema):
@@ -307,9 +373,10 @@ def _fragen(llm, nachrichten, schema, max_tokens, temperatur, denken, protokoll=
         if protokoll:
             protokoll('      (Antwort nach dem Denken ungültig, zweiter Versuch mit festem Format)')
     r = _chat(llm, nachrichten, schema=schema, temperature=temperatur, top_p=0.95, top_k=20,
-              presence_penalty=1.0 if temperatur > 0 else 0.0, max_tokens=max_tokens)
+              presence_penalty=1.0 if temperatur > 0 else 0.0, max_tokens=max_tokens, tick=tick)
     erzeugt += r.get('usage', {}).get('completion_tokens', 0)
     roh = r['choices'][0]['message'].get('content') or ''
+    roh, erzeugt = _weiterschreiben(llm, r, roh, erzeugt, halt, tick, n_ctx)
     d = _json(roh)
     if not _gueltig(d, schema) and schema is SCHRITT_SCHEMA:
         d = _schritt_teilweise(roh)
@@ -317,10 +384,13 @@ def _fragen(llm, nachrichten, schema, max_tokens, temperatur, denken, protokoll=
 
 
 def einordnen(llm, almanach, system, eingabe, n_ctx, max_schritte=20, temperatur=0.0, protokoll=None,
-              denken=False, karte=None, hilfen=False, grundstand=None):
+              denken=False, karte=None, hilfen=False, grundstand=None, halt=None, fortschritt=None):
     """Führt die Agent-Schleife aus. Gibt dict mit ergebnis, schritte, erzeugt zurück.
     denken: das Modell darf vor jeder Antwort frei nachdenken. karte: Almanach-Karte als Startwissen.
-    hilfen: wiederholte Abfragen werden nicht erneut ausgeführt, falsche Pfade zeigen den nächsthöheren Ordner."""
+    hilfen: wiederholte Abfragen werden nicht erneut ausgeführt, falsche Pfade zeigen den nächsthöheren Ordner.
+    halt(art, info) -> 'weiter' | 'einordnen' | 'abbrechen': Haltepunkt, an dem die Spielleitung entscheidet
+    (art: schritte, kontext, schreiben, kontext_schreiben). Ohne halt gelten die Grenzen fest wie bisher.
+    fortschritt(dict): laufende Anzeige (schritte, kontext, n_ctx, erzeugt, phase)."""
     alm = Almanach(almanach, hilfen=hilfen)
     if grundstand is not None:
         # Fester Teil (Regeln, Anleitung, Karte, oberste Ebene) vorn und gespeichert; danach nur Nachtrag und Eingabe
@@ -338,54 +408,85 @@ def einordnen(llm, almanach, system, eingabe, n_ctx, max_schritte=20, temperatur
         return sum(len(llm.tokenize(m['content'].encode('utf-8'))) for m in nachrichten) + 8 * len(nachrichten)
 
     reserve = (DENK_BUDGET if denken else 0) + 6000   # Platz für Denken und Einordnung freihalten
-    for _ in range(max_schritte):
-        if tokens() + reserve > n_ctx:
-            break
-        # Erkundungsschritte im festen Format (kurz); frei gedacht wird vor der Einordnung
-        s, roh, n, gedacht = _fragen(llm, nachrichten, SCHRITT_SCHEMA, 1000, temperatur, False, protokoll)
-        erzeugt += n
-        s = s or {}
-        w, arg = s.get('werkzeug'), (s.get('argument') or '').strip()
-        schritte.append({'werkzeug': w, 'argument': arg, 'ueberlegung': s.get('ueberlegung', ''),
-                         'gedacht': gedacht[:1500]})
-        if protokoll:
-            protokoll(f'      {w}({arg})' + ('' if s else f'  [ungültig: {roh[-120:]!r}]'))
-        # Verlauf nur mit der Entscheidung, ohne die Gedanken (spart Kontext)
-        nachrichten.append({'role': 'assistant', 'content': roh.strip() or json.dumps(s, ensure_ascii=False)})
-        if not s:
-            # Ungültig (meist zu lang): Hinweis statt Abbruch; nach drei ungültigen Schritten in Folge Schluss
-            ungueltig += 1
-            if ungueltig >= 3:
-                break
-            nachrichten.append({'role': 'user', 'content': 'Deine Antwort war unvollständig (zu lang). Antworte kürzer: '
-                                'zuerst werkzeug und argument, die Überlegung in einem Satz.'})
-            continue
-        ungueltig = 0
-        if w == 'fertig' or w not in ('ordner', 'suchen', 'regeln', 'lesen'):
-            break
-        schluessel = (w, arg.strip('/').lower())
-        if hilfen and schluessel in gesehen:
-            antwort = 'Das hast du schon abgefragt, das Ergebnis steht weiter oben. Wähle einen anderen Schritt.'
-        else:
-            antwort = alm.ausfuehren(w, arg)
-        gesehen.add(schluessel)
-        nachrichten.append({'role': 'user', 'content': 'Ergebnis:\n' + antwort})
-    else:
-        schritte.append({'werkzeug': 'abbruch', 'argument': 'zu viele Schritte', 'ueberlegung': ''})
+    stand = dict(schritte=0, kontext=0, n_ctx=n_ctx, erzeugt=0, phase='lesen')
 
-    nachrichten.append({'role': 'user', 'content': 'Schreibe jetzt deine Einordnung als JSON.'})
-    rest = n_ctx - tokens() - 50
-    if rest < (DENK_BUDGET + 1500 if denken else 800):
-        return dict(ergebnis=None, schritte=schritte, erzeugt=erzeugt, fehler=f'Kontext voll ({tokens()} Tokens)')
-    ergebnis, roh, n, gedacht = _fragen(llm, nachrichten, ERGEBNIS_SCHEMA, min(ANTWORT_BUDGET, rest - (DENK_BUDGET if denken else 0)),
-                                        temperatur, denken, protokoll)
-    erzeugt += n
+    def melden(**k):
+        stand.update(k)
+        if fortschritt:
+            fortschritt(dict(stand))
+
+    def tick(n):
+        melden(erzeugt=erzeugt + n)
+
+    def ende(**k):
+        fs = getattr(llm, '_gma_fortsetzer', None)
+        return dict(schritte=schritte, erzeugt=erzeugt, wiederverwendet=fs.wiederverwendet if fs else None, **k)
+
+    grenze, n_schritte = max_schritte, 0
+    try:
+        while True:
+            melden(schritte=n_schritte, kontext=tokens(), erzeugt=erzeugt, phase='lesen')
+            if tokens() + reserve > n_ctx:
+                if halt and halt('kontext', dict(schritte=n_schritte, kontext=tokens(), n_ctx=n_ctx)) == 'abbrechen':
+                    raise Abgebrochen('beim Lesen abgebrochen')
+                break
+            if n_schritte >= grenze:
+                if not halt:
+                    schritte.append({'werkzeug': 'abbruch', 'argument': 'zu viele Schritte', 'ueberlegung': ''})
+                    break
+                e = halt('schritte', dict(schritte=n_schritte, kontext=tokens(), n_ctx=n_ctx,
+                                          gelesen=[f'{x["werkzeug"]}({x["argument"]})' for x in schritte]))
+                if e == 'weiter':
+                    grenze += WEITER_SCHRITTE
+                elif e == 'abbrechen':
+                    raise Abgebrochen('beim Lesen abgebrochen')
+                else:
+                    break
+            n_schritte += 1
+            # Erkundungsschritte im festen Format (kurz); frei gedacht wird vor der Einordnung
+            s, roh, n, gedacht = _fragen(llm, nachrichten, SCHRITT_SCHEMA, 1000, temperatur, False, protokoll)
+            erzeugt += n
+            s = s or {}
+            w, arg = s.get('werkzeug'), (s.get('argument') or '').strip()
+            schritte.append({'werkzeug': w, 'argument': arg, 'ueberlegung': s.get('ueberlegung', ''),
+                             'gedacht': gedacht[:1500]})
+            if protokoll:
+                protokoll(f'      {w}({arg})' + ('' if s else f'  [ungültig: {roh[-120:]!r}]'))
+            # Verlauf nur mit der Entscheidung, ohne die Gedanken (spart Kontext)
+            nachrichten.append({'role': 'assistant', 'content': roh.strip() or json.dumps(s, ensure_ascii=False)})
+            if not s:
+                # Ungültig (meist zu lang): Hinweis statt Abbruch; nach drei ungültigen Schritten in Folge Schluss
+                ungueltig += 1
+                if ungueltig >= 3:
+                    break
+                nachrichten.append({'role': 'user', 'content': 'Deine Antwort war unvollständig (zu lang). Antworte kürzer: '
+                                    'zuerst werkzeug und argument, die Überlegung in einem Satz.'})
+                continue
+            ungueltig = 0
+            if w == 'fertig' or w not in ('ordner', 'suchen', 'regeln', 'lesen'):
+                break
+            schluessel = (w, arg.strip('/').lower())
+            if hilfen and schluessel in gesehen:
+                antwort = 'Das hast du schon abgefragt, das Ergebnis steht weiter oben. Wähle einen anderen Schritt.'
+            else:
+                antwort = alm.ausfuehren(w, arg)
+            gesehen.add(schluessel)
+            nachrichten.append({'role': 'user', 'content': 'Ergebnis:\n' + antwort})
+
+        nachrichten.append({'role': 'user', 'content': 'Schreibe jetzt deine Einordnung als JSON.'})
+        rest = n_ctx - tokens() - 50
+        if rest < (DENK_BUDGET + 1500 if denken else 800):
+            return ende(ergebnis=None, fehler=f'Kontext voll ({tokens()} Tokens)')
+        melden(kontext=tokens(), phase='schreiben')
+        ergebnis, roh, n, gedacht = _fragen(llm, nachrichten, ERGEBNIS_SCHEMA,
+                                            min(ANTWORT_BUDGET, rest - (DENK_BUDGET if denken else 0)),
+                                            temperatur, denken, protokoll, halt=halt, tick=tick, n_ctx=n_ctx)
+        erzeugt += n
+    except Abgebrochen as ex:
+        return ende(ergebnis=None, fehler=f'Abgebrochen ({ex})', abgebrochen=True)
     if ergebnis is None:
-        return dict(ergebnis=None, schritte=schritte, erzeugt=erzeugt, fehler='keine gültige Einordnung', roh=roh,
-                    gedacht=gedacht[:3000])
-    fs = getattr(llm, '_gma_fortsetzer', None)
-    return dict(ergebnis=ergebnis, schritte=schritte, erzeugt=erzeugt, kontext=tokens(), gedacht=gedacht[:3000],
-                wiederverwendet=fs.wiederverwendet if fs else None)
+        return ende(ergebnis=None, fehler='keine gültige Einordnung', roh=roh, gedacht=gedacht[:3000])
+    return ende(ergebnis=ergebnis, kontext=tokens(), gedacht=gedacht[:3000])
 
 
 def _pufferzeilen(text, datum=None):

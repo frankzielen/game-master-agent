@@ -31,6 +31,10 @@ Prozessor und Grafik) oder Windows-/Linux-Rechner mit NVIDIA-Grafikkarte; ohne e
   Modell „alle“; die Vorschau nennt dann die Anzahl. Mehrere Änderungen an einer Datei bauen aufeinander auf.
 - **Folgewerte:** Ändert sich ein Wert, von dem andere abhängen (z. B. RK nach Geschicklichkeit), schlägt das Modell jede
   Anpassung als eigene Änderung mit Begründung vor. Die Begründung steht nur in der Vorschau, nie in der Datei.
+- **Haltepunkte statt fester Grenzen:** Nach 20 Lese-Schritten hält die App an: weiterlesen (+10), jetzt einordnen oder
+  abbrechen. Ist die Antwort nach 20.000 Tokens (Nachdenken und Einordnung) nicht fertig: weiterschreiben (+6.000) oder
+  abbrechen; das Modell setzt genau dort fort. Wird der Kontext knapp, bleibt nur Einordnen oder Abbrechen. Während des
+  Laufs zeigt die App Schritte, geschriebene Tokens, Kontext und Zeit. Mehr Kontext: Startoption `--n-ctx`.
 - **Übernehmen:** Erst dann schreibt die App. Vorher sichert sie jede betroffene Datei; **Rückgängig** stellt den Stand
   wieder her (nicht bei Dateien, die danach noch einmal geändert wurden).
 - **Verwerfen … :** optional mit Kommentar. „Neu versuchen“ startet einen neuen Lauf, in dem das Modell die Eingabe,

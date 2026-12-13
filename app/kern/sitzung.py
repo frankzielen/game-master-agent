@@ -58,11 +58,12 @@ class Sitzung:
         """Regeln aus dem Almanach frisch lesen; geänderte Regeln machen den Grundstand ungültig (Etikett)."""
         self.gs.system = regeln(self.almanach) + '\n\n' + G.ANLEITUNG
 
-    def einordnen(self, eingabe, schritt=None):
+    def einordnen(self, eingabe, schritt=None, halt=None, fortschritt=None):
         with self.sperre:
             self._neu_regeln()
             r = G.einordnen(self.llm, self.almanach, None, eingabe, self.n_ctx, temperatur=self.temperatur,
-                            protokoll=schritt, denken=True, hilfen=True, grundstand=self.gs)
+                            protokoll=schritt, denken=True, hilfen=True, grundstand=self.gs,
+                            halt=halt, fortschritt=fortschritt)
             if r.get('ergebnis'):
                 r['ergebnis'], r['nacharbeit'] = G.nacharbeiten(r['ergebnis'], self.almanach, N.index(self.almanach))
             return r

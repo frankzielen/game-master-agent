@@ -87,6 +87,7 @@ details summary { cursor: pointer; color: var(--muted); font-size: 13px }
     </div>
     <div class="karte">
       <div class="status"><span class="punkt" id="punkt"></span><div><div id="stand">Starte …</div><div class="muted" id="unterstand"></div></div></div>
+      <div class="muted" id="fortschritt"></div>
       <div class="hinweis" id="ramhinweis" hidden></div>
     </div>
     <div class="karte" id="eingabe-karte">
@@ -94,6 +95,7 @@ details summary { cursor: pointer; color: var(--muted); font-size: 13px }
       <textarea id="eingabe" placeholder="Idee, Ergänzung, Spielabend … (Diktat: Mac Mikrofontaste, meist F5 · Windows Win+H)"></textarea>
       <div class="zeile"><button class="primaer" id="senden">Einordnen</button><span class="muted">Strg+Enter</span></div>
     </div>
+    <div id="haltepunkt"></div>
     <div id="vorschlag"></div>
     <div class="karte"><h2>Übernommen</h2><ul class="verlauf" id="verlauf"></ul></div>
     <details class="karte"><summary>Protokoll</summary><div id="protokoll"></div></details>
@@ -114,7 +116,7 @@ async function post(url, daten) {
 function alarm(t) { $('#unterstand').innerHTML = `<span class="fehler">${esc(t)}</span>` }
 
 const PHASEN = {start: 'Starte …', laden: 'Modell wird geladen …', grundstand: 'Regeln und Karte werden eingelesen …',
-  bereit: 'Bereit', arbeitet: 'Arbeitet …', bauen: 'Websites werden gebaut …', fehler: 'Fehler'};
+  bereit: 'Bereit', arbeitet: 'Arbeitet …', halt: 'Wartet auf deine Entscheidung', bauen: 'Websites werden gebaut …', fehler: 'Fehler'};
 
 function zeigeSite(neu) {
   const da = site === 'sl' ? S.site_sl : S.site_spieler;
@@ -171,6 +173,43 @@ function zeigeVorschlag(v) {
   $('#nur').onclick = async () => { await post('/api/verwerfen', {id: v.id, kommentar: $('#kommentar').value, neu: false}); vorschlagId = null; aktualisieren() };
 }
 
+const zahl = n => Number(n || 0).toLocaleString('de-DE');
+function zeigeFortschritt(f, p) {
+  if (!f || (p !== 'arbeitet' && p !== 'halt')) { $('#fortschritt').textContent = ''; return }
+  const min = Math.floor((f.sekunden || 0) / 60), sek = (f.sekunden || 0) % 60;
+  const proz = f.n_ctx ? Math.round(100 * f.kontext / f.n_ctx) : 0;
+  $('#fortschritt').textContent = `${f.phase === 'schreiben' ? 'Schreibt' : 'Liest'} · ${f.schritte} Schritte · ${zahl(f.erzeugt)} Tokens geschrieben · `
+    + `Kontext ${proz} % (${zahl(f.kontext)} von ${zahl(f.n_ctx)}) · ${min}:${String(sek).padStart(2, '0')} Min.`;
+}
+
+let haltStand = '';
+const HALT_KNOEPFE = {weiter: {schritte: 'Weiterlesen (+10 Schritte)', schreiben: 'Weiterschreiben (+6.000 Tokens)'},
+  einordnen: 'Jetzt einordnen', abbrechen: 'Abbrechen'};
+function zeigeHalt(h) {
+  const box = $('#haltepunkt');
+  const kenn = h ? JSON.stringify([h.art, h.sekunden]) : '';
+  if (kenn === haltStand) return;
+  haltStand = kenn;
+  if (!h) { box.innerHTML = ''; return }
+  const i = h.info || {};
+  const text = {
+    schritte: `Das Modell hat ${i.schritte} Schritte gelesen und ist noch nicht fertig. Soll es weiterlesen oder mit dem bisher Gelesenen einordnen?`,
+    kontext: `Der Kontext ist fast voll (${zahl(i.kontext)} von ${zahl(i.n_ctx)} Tokens). Mehr lesen geht nicht, es bleibt nur noch Platz zum Schreiben.`,
+    schreiben: `Das Modell hat ${zahl(i.erzeugt)} Tokens geschrieben (Nachdenken und Antwort) und ist noch nicht fertig. Soll es weiterschreiben?`,
+    kontext_schreiben: `Der Kontext ist voll (${zahl(i.erzeugt)} Tokens geschrieben). Weiterschreiben geht nicht. Mehr Kontext gibt es nur über die Startoption --n-ctx (braucht mehr Arbeitsspeicher).`,
+  }[h.art] || h.art;
+  let d = '';
+  if (i.gelesen) d = `<details><summary>Bisher gelesen (${i.gelesen.length})</summary><pre>${esc(i.gelesen.join('\n'))}</pre></details>`;
+  if (i.anfang) d = `<details><summary>Ende der bisherigen Antwort</summary><pre>${esc(i.anfang)}</pre></details>`;
+  box.innerHTML = `<div class="karte"><h2>Haltepunkt</h2><p>${esc(text)}</p>${d}<div class="zeile">`
+    + h.optionen.map((o, k) => `<button class="${k === 0 ? 'primaer' : ''}" data-e="${o}">${esc(o === 'weiter' ? HALT_KNOEPFE.weiter[h.art] : HALT_KNOEPFE[o])}</button>`).join('')
+    + `</div></div>`;
+  box.querySelectorAll('button[data-e]').forEach(b => b.onclick = async () => {
+    box.querySelectorAll('button').forEach(x => x.disabled = true);
+    await post('/api/entscheiden', {entscheidung: b.dataset.e}); aktualisieren();
+  });
+}
+
 function zeigeVerlauf(xs) {
   $('#verlauf').innerHTML = xs.length ? xs.map(x => `<li><span class="muted">${esc(x.zeit)}</span> ${esc(x.zusammenfassung || x.eingabe)}
     <div class="muted">${esc((x.dateien || []).join(', '))}</div>
@@ -198,6 +237,8 @@ async function aktualisieren() {
   $('#einlesen').disabled = !bereit;
   $('#bauen').disabled = !S.almanach || p === 'bauen' || p === 'arbeitet';
   $('#bauen').textContent = 'Websites neu bauen' + (S.seit_bau ? ` (${S.seit_bau} ${S.seit_bau === 1 ? 'Änderung' : 'Änderungen'})` : '');
+  zeigeFortschritt(S.fortschritt, p);
+  zeigeHalt(S.halt);
   zeigeVorschlag(S.vorschlag);
   zeigeVerlauf(S.verlauf || []);
   $('#protokoll').textContent = (S.log || []).map(l => `${l.zeit} ${l.text}`).join('\n');
