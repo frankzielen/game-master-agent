@@ -66,7 +66,13 @@ Zur Einordnung: Du schreibst nichts selbst, sondern beschreibst die Änderungen;
 - Links setzt die App: Trage je Änderung unter „verweise“ jede Stelle deines Textes ein, die einen Eintrag meint, mit dem Pfad seiner Datei. Als Stelle nur den Namen oder Begriff, wie er im Text steht, keinen ganzen Satz. Schreibe selbst keine Links, außer sie stehen so in der Vorlage.
 - Ändert sich etwas, das schon in einer Datei steht (ein Wert, eine Zeile, ein Stat-Block), dann ersetze es (art „ersetzen“) und hänge es nicht noch einmal an. Unter „alt“ steht die bisherige Stelle wörtlich, wie du sie gelesen hast, so kurz wie möglich, aber so, dass es sie in der Datei nur einmal gibt; unter „text“ der neue Wortlaut dieser Stelle. Nur wenn wirklich jedes Vorkommen gemeint ist (z. B. ein geänderter Name), setze „alle“ auf true; sonst false. Mehrere Stellen in einer Datei sind mehrere Änderungen.
 - Hängen andere Werte vom geänderten Wert ab (z. B. Rüstungsklasse, Angriffs- und Schadensboni, Rettungswürfe, Fertigkeiten, passive Wahrnehmung nach einem Attributwert), prüfe alle davon in der Datei. Jede nötige Anpassung ist eine eigene Änderung mit kurzer Begründung unter „begruendung“. Die Begründung sieht nur die Spielleitung in der Vorschau, in den Text gehört nur der neue Wert.
-- Datum und Stand einer Zeile in ideen-eingang.md setzt die App; schreibe dort nur die Spalten Idee und Prüfung, getrennt durch „ | “.'''
+- Datum und Stand einer Zeile in ideen-eingang.md setzt die App; schreibe dort nur die Spalten Idee und Prüfung, getrennt durch „ | “.
+- Zu welchem Abenteuer eine Sitzung, ein Ereignis oder ein Auftritt gehört, steht in der Eingabe (Titel, Spielleitung, Datum). Nimm genau dieses Abenteuer, auch wenn es schon gespielt ist; ein anderes nur, wenn die Eingabe es nennt. Ist es unklar, lege nichts an und stelle eine Rückfrage.
+- Abschnitte „(Planung, nur SL)“ und alles, was die Spielleitung für noch nicht Gespieltes geplant hat, ersetzt oder löschst du nie; neues Gespieltes hängst du an (art „ergaenzen“, beim passenden Abenteuer-Abschnitt).
+- Neue Einträge (z. B. ein neuer NSC) bekommen nur, was in der Eingabe steht. Felder der Vorlage, zu denen die Eingabe nichts sagt, bleiben als Platzhalter der Vorlage stehen oder entfallen; nichts ableiten oder ausschmücken (kein Volk, keine Gesinnung, keine Haltung, kein Hintergrund, kein Aufenthaltsort, kein Geheimnis, die nicht genannt sind). Eine Bildzeile und einen Stat-Block nur, wenn es Bild oder Spielwerte wirklich gibt.
+- Eine Sitzung gibt nur wieder, was in der Eingabe steht; Ideen aus ideen-eingang.md oder der Planung gehören nicht hinein.
+- Neue Zeilen in Tabellen (z. B. in Übersichten) hängst du mit art „ergaenzen“ an; ersetze dafür keine ganzen Tabellen.
+- Die Eingabe selbst legt die App unverändert als Quelle ab, wenn deine Sitzung auf eine Datei in _quelle/ verweist; schreibe diese Datei nicht selbst.'''
 
 
 class Almanach:

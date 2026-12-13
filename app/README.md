@@ -35,6 +35,10 @@ Prozessor und Grafik) oder Windows-/Linux-Rechner mit NVIDIA-Grafikkarte; ohne e
   abbrechen. Ist die Antwort nach 20.000 Tokens (Nachdenken und Einordnung) nicht fertig: weiterschreiben (+6.000) oder
   abbrechen; das Modell setzt genau dort fort. Wird der Kontext knapp, bleibt nur Einordnen oder Abbrechen. Während des
   Laufs zeigt die App Schritte, geschriebene Tokens, Kontext und Zeit. Mehr Kontext: Startoption `--n-ctx`.
+- **Quelle:** Verweist eine neue oder geänderte Datei auf eine noch fehlende Datei in `_quelle/`, legt die App sie mit der
+  Eingabe unverändert an (steht als eigene Änderung in der Vorschau).
+- **Vorschau als Datei:** Jede Vorschau liegt zusätzlich unter `~/.gma/app/almanache/<Kennung>/vorschau/`
+  (`letzte-vorschau.md` lesbar, dazu je Lauf `.md` und vollständiges `.json`), z. B. zum Weitergeben statt Bildschirmfotos.
 - **Übernehmen:** Erst dann schreibt die App. Vorher sichert sie jede betroffene Datei; **Rückgängig** stellt den Stand
   wieder her (nicht bei Dateien, die danach noch einmal geändert wurden).
 - **Verwerfen … :** optional mit Kommentar. „Neu versuchen“ startet einen neuen Lauf, in dem das Modell die Eingabe,

@@ -8,6 +8,8 @@ Rein mechanisch:
   (Leerraum-Unterschiede wie Zeilenumbrüche oder Tabellen-Abstände zählen nicht). Sonst ändert die App nichts.
   Hat das Modell „alle“ gesetzt, ersetzt sie jedes Vorkommen und nennt die Anzahl in der Vorschau.
 - Mehrere Änderungen an derselben Datei wirken nacheinander auf denselben Stand.
+- Verweist eine neue oder geänderte Datei auf eine Datei in einem Ordner _quelle/, die es noch nicht gibt, legt die App
+  sie mit der Eingabe unverändert an (Quellen-Regel: Rohfassung bleibt erhalten).
 - Gesperrt sind Pfade außerhalb des Almanachs und das System des Almanachs (Regeln, Vorlagen, Werkzeuge, Einstellungen).
 - Vor dem Schreiben sichert die App jede betroffene Datei; „Rückgängig“ stellt den Stand davor wieder her.
 """
@@ -95,7 +97,32 @@ def _ersetzen(alt_inhalt, stelle, text, alle=False):
     return alt_inhalt, (f'Ersetzt an {n} Stellen' if n > 1 else None)
 
 
-def planen(ergebnis, almanach):
+QUELL_LINK = re.compile(r'\]\(<?([^)>\s#]*_quelle/[^)>\s#]+\.md)>?(?:#[^)]*)?\)')
+
+
+def _quellen(plan, almanach, eingabe):
+    """Fehlende Quelldateien, auf die neue Inhalte verweisen, mit der Eingabe anlegen (rein mechanisch)."""
+    if not (eingabe or '').strip():
+        return
+    geplant = {e['datei'] for e in plan if e.get('ok')}
+    for e in list(plan):
+        if not e.get('ok'):
+            continue
+        for ziel in QUELL_LINK.findall(e['text']):
+            rel = os.path.normpath(os.path.join(os.path.dirname(e['datei']), ziel)).replace(os.sep, '/')
+            if rel in geplant or _sperre(rel):
+                continue
+            p = _voll(almanach, rel)
+            if not p or os.path.exists(p):
+                continue
+            geplant.add(rel)
+            plan.append(dict(datei=rel, art='neu', abschnitt='', alt='', alle=False, text=eingabe.strip(),
+                             begruendung='', hinweise=['Von der App angelegt: Eingabe unverändert als Quelle, '
+                                                      f'weil {e["datei"]} darauf verweist'],
+                             ok=True, neu_inhalt=eingabe.strip() + '\n', alt_hash=None))
+
+
+def planen(ergebnis, almanach, eingabe=''):
     """Vorschau: je Änderung Datei, Art, alter und neuer Text, Begründung, Hinweise. Schreibt nichts.
     Änderungen an derselben Datei bauen aufeinander auf; neu_inhalt einer Änderung ist der Stand danach."""
     plan = []
@@ -142,6 +169,7 @@ def planen(ergebnis, almanach):
         e['neu_inhalt'] = inhalt
         e['alt_hash'] = platte_hash
         e['ok'] = True
+    _quellen(plan, almanach, eingabe)
     return plan
 
 

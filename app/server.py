@@ -172,7 +172,7 @@ class App:
             if r.get('ergebnis'):
                 v['ergebnis'] = r['ergebnis']
                 v['nacharbeit'] = r.get('nacharbeit', [])
-                v['plan'] = S.planen(r['ergebnis'], self.almanach)
+                v['plan'] = S.planen(r['ergebnis'], self.almanach, original)
             else:
                 v['fehler'] = r.get('fehler') or 'keine gültige Einordnung'
                 v['roh'] = (r.get('roh') or '')[-6000:]
@@ -181,7 +181,23 @@ class App:
         except Exception as ex:
             self.vorschlag = dict(id=str(int(time.time() * 1000)), eingabe=original, fehler=f'{type(ex).__name__}: {ex}')
             self._melden(traceback.format_exc())
+        try:
+            self._vorschau_ablegen(self.vorschlag)
+        except Exception:
+            self._melden(traceback.format_exc())
         self.phase, self.meldung, self.fortschritt = 'bereit', '', None
+
+    def _vorschau_ablegen(self, v):
+        """Jede Vorschau als Datei ablegen (JSON vollständig + lesbares Markdown), damit man sie
+        ohne Bildschirmfotos weitergeben kann: <Ablage>/vorschau/<zeit>.json|.md und letzte-vorschau.md."""
+        ordner = os.path.join(self._ablage(), 'vorschau')
+        os.makedirs(ordner, exist_ok=True)
+        name = time.strftime('%Y-%m-%d-%H%M%S')
+        _json_schreiben(os.path.join(ordner, name + '.json'), v)
+        md = vorschau_markdown(v, self.almanach)
+        for n in (name + '.md', 'letzte-vorschau.md'):
+            with open(os.path.join(ordner, n), 'w', encoding='utf-8') as f:
+                f.write(md)
 
     def entscheiden(self, e):
         if not self.halt:
@@ -273,6 +289,44 @@ class App:
                     modell=getattr(self, 'modell_name', None), ram=self.ram, ram_knapp=bool(self.ram and self.ram < MIN_RAM),
                     vorschlag=self.vorschlag, halt=self.halt, fortschritt=self.fortschritt, verlauf=v['eintraege'][:30], seit_bau=v.get('seit_bau', 0),
                     site_sl=site('sl'), site_spieler=site('spieler'), log=log)
+
+
+def vorschau_markdown(v, almanach=''):
+    z = [f'# Vorschau {time.strftime("%Y-%m-%d %H:%M")}', '', f'Almanach: {almanach}',
+         f'Dauer: {v.get("dauer", "?")} s · Schritte: {len(v.get("schritte") or [])}', '']
+    if v.get('kommentar'):
+        z += ['## Kommentar zum neuen Versuch', '', v['kommentar'], '']
+    z += ['## Eingabe', '', v.get('eingabe') or '', '']
+    if v.get('schritte'):
+        z += ['## Schritte', ''] + [f'{i}. {s}' for i, s in enumerate(v['schritte'], 1)] + ['']
+    if v.get('fehler'):
+        z += ['## Fehler', '', v['fehler'], '']
+        if v.get('gedacht'):
+            z += ['## Gedacht (Anfang)', '', '```', v['gedacht'], '```', '']
+        if v.get('roh'):
+            z += ['## Antwort des Modells (Ende)', '', '```', v['roh'], '```', '']
+    erg = v.get('ergebnis') or {}
+    for k, v2 in erg.items():
+        if k != 'aenderungen' and v2:
+            if isinstance(v2, list):
+                inhalt = '\n'.join('- ' + (x if isinstance(x, str) else json.dumps(x, ensure_ascii=False)) for x in v2)
+            else:
+                inhalt = v2 if isinstance(v2, str) else json.dumps(v2, ensure_ascii=False, indent=1)
+            z += [f'## {k}', '', inhalt, '']
+    for i, e in enumerate(v.get('plan') or [], 1):
+        z += [f'## Änderung {i}: {e.get("art")} · {e.get("datei")}' + ('' if e.get('ok') else ' (NICHT ausführbar)'), '']
+        if e.get('abschnitt'):
+            z.append(f'Abschnitt: {e["abschnitt"]}')
+        for h in e.get('hinweise') or []:
+            z.append(f'Hinweis: {h}')
+        if e.get('begruendung'):
+            z.append(f'Begründung: {e["begruendung"]}')
+        if e.get('alt'):
+            z += ['', 'Bisher' + (' (jedes Vorkommen)' if e.get('alle') else '') + ':', '```', e['alt'], '```']
+        z += ['', 'Neu:', '```', e.get('text') or '', '```', '']
+    if v.get('nacharbeit'):
+        z += ['## Nacharbeit der App', ''] + [f'- {n}' for n in v['nacharbeit']] + ['']
+    return '\n'.join(z)
 
 
 def handler(app, beenden):
