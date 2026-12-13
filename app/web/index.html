@@ -157,6 +157,7 @@ function zeigeVorschlag(v) {
   }
   if (!plan.length && !v.fehler) h += `<p class="muted">Keine Änderungen am Almanach.</p>`;
   if ((v.schritte || []).length) h += `<details><summary>Was das Modell gelesen hat (${v.schritte.length} Schritte)</summary><pre>${esc(v.schritte.join('\n'))}</pre></details>`;
+  if (v.roh || v.gedacht) h += `<details><summary>Antwort des Modells (zur Fehlersuche)</summary>${v.gedacht ? `<pre>${esc(v.gedacht)}</pre>` : ''}<pre>${esc(v.roh || '')}</pre></details>`;
   if ((v.nacharbeit || []).length) h += `<details><summary>Was die App ergänzt hat (Links, Schreibweisen)</summary><pre>${esc(v.nacharbeit.join('\n'))}</pre></details>`;
   h += `<div class="zeile">${schreibbar ? '<button class="primaer" id="ueb">Übernehmen</button>' : ''}<button id="verw">Verwerfen …</button></div>
     <div id="verwerfen-box" hidden><h3>${(e.rueckfragen || []).length ? 'Antwort oder Kommentar' : 'Warum verwerfen? (optional)'}</h3>

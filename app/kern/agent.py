@@ -205,6 +205,7 @@ def _gueltig(d, schema):
 
 
 DENK_BUDGET = 8000   # Tokens zum freien Nachdenken vor der Einordnung
+ANTWORT_BUDGET = 12000   # Tokens für die Einordnung selbst (neue Dateien und viele Änderungen brauchen Platz)
 
 DENKEN_HINWEIS = ('Denke zuerst in Ruhe nach. Gib danach genau ein JSON-Objekt nach diesem Schema aus, ohne weiteren Text:\n')
 
@@ -315,7 +316,7 @@ def _fragen(llm, nachrichten, schema, max_tokens, temperatur, denken, protokoll=
     return (d if _gueltig(d, schema) else None), roh, erzeugt, gedacht
 
 
-def einordnen(llm, almanach, system, eingabe, n_ctx, max_schritte=14, temperatur=0.0, protokoll=None,
+def einordnen(llm, almanach, system, eingabe, n_ctx, max_schritte=20, temperatur=0.0, protokoll=None,
               denken=False, karte=None, hilfen=False, grundstand=None):
     """Führt die Agent-Schleife aus. Gibt dict mit ergebnis, schritte, erzeugt zurück.
     denken: das Modell darf vor jeder Antwort frei nachdenken. karte: Almanach-Karte als Startwissen.
@@ -336,7 +337,7 @@ def einordnen(llm, almanach, system, eingabe, n_ctx, max_schritte=14, temperatur
     def tokens():
         return sum(len(llm.tokenize(m['content'].encode('utf-8'))) for m in nachrichten) + 8 * len(nachrichten)
 
-    reserve = 800
+    reserve = (DENK_BUDGET if denken else 0) + 6000   # Platz für Denken und Einordnung freihalten
     for _ in range(max_schritte):
         if tokens() + reserve > n_ctx:
             break
@@ -376,7 +377,7 @@ def einordnen(llm, almanach, system, eingabe, n_ctx, max_schritte=14, temperatur
     rest = n_ctx - tokens() - 50
     if rest < (DENK_BUDGET + 1500 if denken else 800):
         return dict(ergebnis=None, schritte=schritte, erzeugt=erzeugt, fehler=f'Kontext voll ({tokens()} Tokens)')
-    ergebnis, roh, n, gedacht = _fragen(llm, nachrichten, ERGEBNIS_SCHEMA, min(4000, rest - (DENK_BUDGET if denken else 0)),
+    ergebnis, roh, n, gedacht = _fragen(llm, nachrichten, ERGEBNIS_SCHEMA, min(ANTWORT_BUDGET, rest - (DENK_BUDGET if denken else 0)),
                                         temperatur, denken, protokoll)
     erzeugt += n
     if ergebnis is None:

@@ -150,6 +150,8 @@ class App:
                 v['plan'] = S.planen(r['ergebnis'], self.almanach)
             else:
                 v['fehler'] = r.get('fehler') or 'keine gültige Einordnung'
+                v['roh'] = (r.get('roh') or '')[-6000:]
+                v['gedacht'] = (r.get('gedacht') or '')[:3000]
             self.vorschlag = v
         except Exception as ex:
             self.vorschlag = dict(id=str(int(time.time() * 1000)), eingabe=original, fehler=f'{type(ex).__name__}: {ex}')
