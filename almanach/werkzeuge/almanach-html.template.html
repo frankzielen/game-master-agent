@@ -193,7 +193,7 @@ function baueListe(k, top) {
 document.getElementById('baum').append(baueListe(baum, true));
 
 /* Darstellung */
-marked.setOptions({ gfm: true, breaks: false });
+marked.setOptions({ gfm: true, breaks: true });   // Zeilenumbrüche aus der Datei übernehmen
 const verlauf = []; let aktuell = null;
 function zeige(p, ausBaum, ohneVerlauf) {
   if (!ohneVerlauf && aktuell && aktuell !== p) verlauf.push(aktuell);
